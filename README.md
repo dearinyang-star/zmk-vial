@@ -2,35 +2,55 @@
 
 Docker에서 ZMK 스플릿 키보드용 키맵을 편집하고 좌우 펌웨어를 빌드합니다.
 
-## 실행
+## Docker로 실행
+
+Docker Desktop 또는 Docker Engine을 실행한 뒤, 저장소 폴더의 Bash에서 아래 명령을 실행합니다. 스크립트가 이미지를 빌드하고 컨테이너를 시작합니다.
 
 ```sh
+docker info
 ./devrun.sh
 ```
 
-브라우저에서 [http://localhost:8080](http://localhost:8080)을 엽니다. GitHub 탭에 공개 ZMK 구성 저장소의 URL과 선택적으로 브랜치 또는 태그를 입력합니다. 로컬 프로젝트를 열거나 펌웨어를 호스트 폴더로 복사하려면 아래처럼 실행합니다. 출력 폴더에는 Docker 컨테이너의 쓰기 권한이 필요합니다.
+같은 컴퓨터의 브라우저에서 [http://localhost:8080](http://localhost:8080)을 엽니다. **GitHub**에서 공개 ZMK 구성 저장소의 URL과 필요에 따라 브랜치 또는 태그를 입력합니다. 로컬에 받은 프로젝트를 열거나 펌웨어를 호스트 폴더로 복사하려면 다음과 같이 실행합니다.
 
 ```sh
 mkdir -p ./firmware-output
 ./devrun.sh --source /path/to/zmk-config --output ./firmware-output
 ```
 
-**Mounted folder**에서 `.`을 입력하면 마운트한 구성 저장소를 엽니다. 상위 폴더를 마운트했다면 저장소의 상대 경로를 지정합니다. 앱은 가져온 소스의 사본을 편집합니다. **Source → Download .keymap**으로 편집 파일을 호스트에 저장할 수 있습니다.
+**Mounted folder**에서 `.`을 입력하면 마운트한 구성 저장소를 엽니다. 상위 폴더를 마운트했다면 저장소의 상대 경로를 지정합니다. 앱에서 수정한 내용은 가져온 프로젝트 사본에 저장됩니다. **Source → Download .keymap**으로 편집한 파일을 호스트에 저장할 수 있습니다. `--output`을 지정할 때는 컨테이너가 쓸 수 있는 기존 폴더를 사용합니다.
 
 프로젝트 없이 작업하려면 **Paste keymap**, **Open local keymap**, **Open demo**를 사용합니다. Chromium에서는 **Source → Save to local file**로 브라우저에서 선택한 파일에 직접 저장할 수 있습니다. **Copy source**로 클립보드에 복사할 수 있습니다. 펌웨어 빌드에는 유효한 west 매니페스트나 준비된 로컬 워크스페이스가 필요합니다.
 
 빌드할 예정이면 첫 화면의 **Ready-to-import folders**에서 마운트한 ZMK 프로젝트를 여세요. Corne 데모는 편집 연습용입니다. 데모의 변경을 옮기려면 `.keymap`을 내려받아 키 배치가 맞는 프로젝트의 **Source**에서 불러오세요. 프로젝트 선택 목록에는 가져온 폴더와 데모 여부가 표시됩니다.
 
-이미 `west init`과 `west update`를 마친 로컬 워크스페이스가 있으면 `--workspace /path/to/workspace`를 함께 지정할 수 있습니다. 빌드는 해당 워크스페이스의 ZMK와 Zephyr를 사용합니다.
+이미 `west init`과 `west update`를 마친 로컬 워크스페이스가 있으면 같은 실행 명령에 `--workspace /path/to/workspace`를 추가합니다. 빌드는 해당 워크스페이스의 ZMK와 Zephyr를 사용합니다.
+
+실행 상태와 로그를 확인하거나 컨테이너를 중지하려면 다음 명령을 사용합니다.
+
+```sh
+curl -fsS http://localhost:8080/healthz
+docker logs vial-web
+./devrun.sh --stop
+```
+
+`--port 8081`로 접속 포트를, `--name zmk-local`로 컨테이너 이름을 바꿀 수 있습니다. 이름을 바꿨다면 로그나 중지 명령에도 같은 이름을 사용합니다. 같은 이름으로 다시 실행하면 기존 컨테이너가 교체되고, 프로젝트 사본·빌드 기록·의존성 캐시는 이름별 볼륨(`vial-web-data` 등)에 유지됩니다. 볼륨을 삭제하면 그 안의 데이터도 삭제됩니다.
+
+### Docker 사용 범위와 한계
+
+- **로컬 단일 사용자용입니다.** 포트는 호스트의 `127.0.0.1`에 연결됩니다. 로그인과 사용자별 데이터 분리가 없고, 컨테이너당 한 번에 한 빌드가 실행됩니다.
+- **신뢰하는 ZMK 프로젝트만 빌드하세요.** 프로젝트와 준비된 워크스페이스는 읽기 전용으로 마운트되지만, 가져온 프로젝트의 빌드 코드는 앱과 같은 컨테이너에서 실행됩니다. 실행 권한 범위에는 앱의 데이터 볼륨과, 지정한 경우 쓰기 가능한 호스트 출력 폴더가 포함됩니다. 외부 사용자의 프로젝트를 받는 서비스에는 작업별 빌드 격리가 필요합니다.
+- **처음에는 이미지와 의존성을 내려받을 수 있어야 합니다.** 캐시가 없으면 컨테이너 이미지, Python 패키지, ZMK 및 west 의존성을 받는 데 네트워크와 디스크 공간이 필요합니다. 비공개 GitHub 저장소는 로컬에 받은 사본을 `--source`로 열 수 있습니다. 빌드에 필요한 의존성은 별도로 접근할 수 있어야 합니다.
+- **Docker는 펌웨어 파일 생성까지 담당합니다.** 빌드가 끝나면 대상별 파일을 내려받아 해당 컨트롤러의 절차에 따라 플래시합니다. UF2 생성 확인과 별도로 실기기 플래시, 좌우 연결, 복구를 검증해야 합니다.
 
 ## 편집 및 빌드
 
 1. **Keymap**에서 파일·레이어·키를 고른 뒤 ZMK 바인딩을 입력하거나 목록에서 선택하고 **Apply binding**을 누릅니다. **New keymap**에서 키 위치 개수를 지정하면 편집할 기본 레이어를 생성합니다.
 2. **Source**에서 소스를 직접 수정하거나 **Load .keymap**으로 UTF-8 파일을 불러옵니다. **Check syntax**로 초안을 검사하고, **Check & apply**로 검사에 통과한 소스를 저장해 키맵 화면에 반영합니다. 오류 위치를 누르면 소스의 해당 위치로 이동합니다. include, 매크로 전개, 동작 이름 등은 펌웨어 빌드에서 확인합니다.
-3. **Build**에서 좌우 대상을 확인하고 **Build firmware**를 누릅니다. 대상은 저장소 루트의 `build.yaml` 또는 `build.yml`에서 읽으며, 보드와 실드를 직접 추가할 수도 있습니다. **Settings reset board**를 선택한 뒤 **Add reset firmware**를 누르면 프로젝트 사본의 빌드 설정에 `settings_reset`을 추가하고 해당 대상을 선택합니다. 설정 파일은 **Download build.yaml** 또는 **Download build.yml**로 받을 수 있습니다.
+3. **Build**에서 좌우 대상을 확인하고 **Build firmware**를 누릅니다. 대상은 저장소 루트의 `build.yaml` 또는 `build.yml`에서 읽으며, 보드와 실드를 직접 추가할 수도 있습니다. **Settings reset board**를 선택한 뒤 **Add reset firmware**를 누르면 프로젝트 사본의 빌드 설정에 `settings_reset`이 추가됩니다. 초기화 펌웨어가 필요할 때 목록에서 해당 대상을 체크합니다. 설정 파일은 **Download build.yaml** 또는 **Download build.yml**로 받을 수 있습니다.
 4. 완료된 대상의 펌웨어를 개별 다운로드합니다. 호스트 출력 폴더를 지정했다면 그 안의 빌드 ID 하위 폴더에도 복사됩니다.
 
-표준 구성의 `config/west.yml` 또는 루트 `west.yml`로 ZMK 의존성을 가져옵니다. 의존성은 Docker 볼륨에 캐시됩니다. 브랜치가 이동해 의존성을 다시 받아야 할 때는 **Refresh west dependencies**를 선택합니다. 가져온 프로젝트와 편집 내용, 빌드 기록은 컨테이너 이름별 Docker 볼륨에 저장됩니다.
+표준 구성의 `config/west.yml` 또는 루트 `west.yml`로 ZMK 의존성을 가져옵니다. 브랜치가 이동해 의존성을 다시 받아야 할 때는 **Refresh west dependencies**를 선택합니다.
 
 **Layouts**에서 내장 배열 33개를 미리 볼 수 있습니다. 편집 화면은 프로젝트에 정의된 물리 배열이나 인식한 내장 배열을 표시합니다. **Keyboard layout**에서 바인딩 개수가 같은 배열을 직접 고를 수 있습니다. 배열을 확인할 수 없으면 바인딩 순서로 표시합니다. 모델별 조사 결과와 출처는 [KeymapDB 배열 조사](docs/keymapdb-layouts.md)에 있습니다.
 
@@ -64,7 +84,7 @@ mkdir -p ./firmware-output
 
 펌웨어 결과는 대상이 생성한 UF2, HEX, BIN 중 사용 가능한 형식으로 제공합니다. 물리 키보드에는 내려받은 펌웨어를 별도로 플래싱합니다.
 
-기존 화면 프로토타입은 [http://localhost:8080/Main](http://localhost:8080/Main)에서 열 수 있습니다.
+기존 화면 프로토타입은 [http://localhost:8080/screens/Main.html](http://localhost:8080/screens/Main.html)에서 열 수 있습니다.
 
 ## 검증 명령
 
