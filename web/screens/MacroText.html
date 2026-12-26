@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Vial macro</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
+<style>
+body{margin:0;color-scheme:dark}
+a{color:#f7a948}a:hover{color:#ffc682}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #f7a948;outline-offset:2px}
+input[type=checkbox],input[type=range]{accent-color:#f7a948}
+</style>
+</helmet>
+<div style="width: 640px; max-width: 100%; box-sizing: border-box; padding: 28px; display: flex; flex-direction: column; border: 1px solid #5a5a5a; border-radius: 8px; background: #353535; color: #ffffff; font-family: 'IBM Plex Sans', 'IBM Plex Sans KR', system-ui, sans-serif; font-size: 14px; line-height: 1.5; gap: 16px">
+<label for="mt" style="font-size: 18px; font-weight: 600">Vial macro</label>
+<textarea id="mt" spellcheck="false" value="{{ text }}" onChange="{{ change }}" style="width: 100%; height: 220px; box-sizing: border-box; padding: 12px; resize: vertical; border: 1px solid #6e6e6e; border-radius: 4px; background: #1b1b1b; color: #ffffff; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 14px; line-height: 1.6"></textarea>
+<p aria-live="polite" style="margin: 0; color: {{ color }}">{{ message }}</p>
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><button type="button" style="height: 40px; padding: 0 16px; border: 1px solid #5a5a5a; border-radius: 4px; background: #404040; color: #ffffff; font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap">Copy</button><button type="button" style="height: 40px; padding: 0 16px; border: 1px solid #5a5a5a; border-radius: 4px; background: #404040; color: #ffffff; font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap">Paste</button><a href="Macros.dc.html" style="height: 40px; padding: 0 16px; border: 1px solid #5a5a5a; border-radius: 4px; background: #404040; color: #ffffff; font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; box-sizing: border-box; display: inline-flex; align-items: center; text-decoration: none; line-height: 1; margin-left: auto">Cancel</a><button type="button" disabled="{{ bad }}" style="height: 40px; padding: 0 20px; border: 1px solid #f7a948; border-radius: 4px; background: #f7a948; color: #232323; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; opacity: {{ op }}">Apply</button></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 640, "height": 414}}'>
+class Component extends DCLogic {
+constructor(p){super(p);this.state={text:'[["text", "git status"], ["tap", "KC_ENTER"], ["delay", 200],\n ["down", "KC_LCTRL", "KC_LSHIFT"], ["tap", "KC_T"],\n ["up", "KC_LCTRL", "KC_LSHIFT"]]'};}
+renderVals(){let n=-1;try{const a=JSON.parse(this.state.text||'[]');if(Array.isArray(a))n=a.length;}catch(e){}const bad=n<0;
+return {text:this.state.text,bad,op:bad?.45:1,color:bad?'#ffb4a8':'#d6d6d6',message:bad?'This is not valid JSON. Fix it to apply.':n+' actions. Apply replaces everything in this macro.',change:e=>this.setState({text:e.target.value})};}
+}
+</script>
+</body>
+</html>

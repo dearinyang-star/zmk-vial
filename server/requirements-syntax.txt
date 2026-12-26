@@ -1,0 +1,2 @@
+tree-sitter==0.25.2
+tree-sitter-devicetree==0.15.0

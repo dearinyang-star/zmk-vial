@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>No devices detected</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
+<style>
+body{margin:0;color-scheme:dark}
+a{color:#f7a948}a:hover{color:#ffc682}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #f7a948;outline-offset:2px}
+input[type=checkbox],input[type=range]{accent-color:#f7a948}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; background: #232323; color: #ffffff; font-family: 'IBM Plex Sans', 'IBM Plex Sans KR', system-ui, sans-serif; font-size: 16px; line-height: 1.5">
+<header style="min-height: 56px; box-sizing: border-box; padding: 8px 24px; display: flex; align-items: center; background: #353535; font-size: 18px; font-weight: 600">Vial</header>
+<main style="flex: 1 0 auto; box-sizing: border-box; padding: 48px 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 32px">
+<dc-import name="Keyboard" blank="{{ true }}" readonly="{{ true }}" scale="{{ scale }}" hint-size="100%,200px"></dc-import>
+<sc-if value="{{ ok }}" hint-placeholder-val="{{ true }}"><div style="max-width: 560px; display: flex; flex-direction: column; align-items: center; gap: 16px; text-align: center"><h1 style="margin: 0; font-size: 26px; font-weight: 600">No devices detected</h1><p style="margin: 0; color: #d6d6d6; text-wrap: pretty">Plug in a Vial-compatible keyboard, then choose it in the browser prompt.</p><a href="Main.dc.html" style="height: 40px; padding: 0 20px; border: 1px solid #f7a948; border-radius: 4px; background: #f7a948; color: #232323; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; box-sizing: border-box; height: 48px; display: inline-flex; align-items: center; font-size: 16px; text-decoration: none">Connect keyboard</a><p style="margin: 12px 0 0; color: #c4c4c4; font-size: 14px">On Linux you need to set up a custom udev rule for keyboards to be detected.<br><a href="https://get.vial.today/manual/linux-udev.html">Read the udev instructions</a></p></div></sc-if>
+<sc-if value="{{ unsupported }}" hint-placeholder-val="{{ false }}"><div style="max-width: 560px; display: flex; flex-direction: column; align-items: center; gap: 16px; text-align: center"><h1 style="margin: 0; font-size: 26px; font-weight: 600">This browser can't connect to keyboards</h1><p style="margin: 0; color: #d6d6d6; text-wrap: pretty">Vial needs WebHID. Open this page in a desktop browser that supports it, such as Chrome or Edge, or use the desktop app.</p><a href="https://get.vial.today/">Download the desktop app</a></div></sc-if>
+</main></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"unsupported": {"editor": "boolean", "default": false}, "$preview": {"width": 1280, "height": 760}}'>
+class Component extends DCLogic {
+renderVals(){const u=!!this.props.unsupported;return {ok:!u,unsupported:u,scale:.7};}
+}
+</script>
+</body>
+</html>

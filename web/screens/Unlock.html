@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Unlock keyboard</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
+<style>
+body{margin:0;color-scheme:dark}
+a{color:#f7a948}a:hover{color:#ffc682}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #f7a948;outline-offset:2px}
+input[type=checkbox],input[type=range]{accent-color:#f7a948}
+</style>
+</helmet>
+<div style="width: 640px; max-width: 100%; box-sizing: border-box; padding: 28px; display: flex; flex-direction: column; border: 1px solid #5a5a5a; border-radius: 8px; background: #353535; color: #ffffff; font-family: 'IBM Plex Sans', 'IBM Plex Sans KR', system-ui, sans-serif; font-size: 14px; line-height: 1.5; gap: 16px">
+<h1 style="margin: 0; font-size: 18px; font-weight: 600">Unlock keyboard</h1>
+<p style="margin: 0">In order to proceed, the keyboard must be set into unlocked mode. You should only perform this operation on computers that you trust.</p>
+<p style="margin: 0; color: #d6d6d6">To exit this mode, you will need to replug the keyboard or select Security, then Lock from the menu.</p>
+<p style="margin: 0; font-weight: 600">Press and hold the following keys until the progress bar below fills up:</p>
+<div style="padding: 20px 0; border-radius: 6px; background: #232323"><dc-import name="Keyboard" blank="{{ true }}" readonly="{{ true }}" scale="{{ scale }}" pressed="{{ hold }}" hint-size="100%,160px"></dc-import></div>
+<div style="display: flex; align-items: center; gap: 12px"><div role="progressbar" aria-label="Unlock progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="60" style="flex: 1; height: 12px; overflow: hidden; border-radius: 6px; background: #1b1b1b"><div style="width: 60%; height: 100%; background: #f7a948"></div></div><span>60%</span></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 640, "height": 505}}'>
+class Component extends DCLogic {
+renderVals(){return {scale:.6,hold:[0,11]};}
+}
+</script>
+</body>
+</html>

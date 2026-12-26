@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Layout</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
+<style>
+body{margin:0;color-scheme:dark}
+a{color:#f7a948}a:hover{color:#ffc682}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #f7a948;outline-offset:2px}
+input[type=checkbox],input[type=range]{accent-color:#f7a948}
+</style>
+</helmet>
+<div style="position: relative; min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; background: #232323; color: #ffffff; font-family: 'IBM Plex Sans', 'IBM Plex Sans KR', system-ui, sans-serif; font-size: 14px">
+<dc-import name="TopBar" active="Layout" hint-size="100%,105px"></dc-import>
+<main style="flex: 1 0 auto; box-sizing: border-box; padding: 40px 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 40px">
+<dc-import name="Keyboard" readonly="{{ true }}" blank="{{ true }}" scale="{{ scale }}" hide="{{ hide }}" hint-size="100%,200px"></dc-import>
+<div style="width: 420px; max-width: 100%; display: flex; flex-direction: column; gap: 16px">
+<label style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 40px"><span style="flex: 0 0 170px; color: #d6d6d6">Encoders</span><input type="checkbox" checked="{{ enc }}" onChange="{{ setEnc }}" style="width: 20px; height: 20px; margin: 0"></label>
+<label style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 40px"><span style="flex: 0 0 170px; color: #d6d6d6">Outer columns</span><input type="checkbox" checked="{{ outer }}" onChange="{{ setOuter }}" style="width: 20px; height: 20px; margin: 0"></label>
+<label style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px"><span style="flex: 0 0 170px; color: #d6d6d6">Thumb cluster</span><select value="{{ thumb }}" onChange="{{ setThumb }}" style="height: 40px; box-sizing: border-box; padding: 0 12px; border: 1px solid #6e6e6e; border-radius: 4px; background: #1b1b1b; color: #ffffff; font: inherit; font-size: 14px; width: 200px"><option value="3">3 keys</option><option value="2">2 keys</option></select></label>
+</div>
+<p style="margin: 0; color: #c4c4c4">Options come from the keyboard definition and are written right away.</p>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 1280, "height": 760}}'>
+class Component extends DCLogic {
+constructor(p){super(p);this.state={enc:true,outer:true,thumb:'3'};}
+renderVals(){const s=this.state,hide=[];if(!s.enc)hide.push(42,43,44,45);if(!s.outer)hide.push(0,11,12,23,24,35);if(s.thumb==='2')hide.push(36,41);
+return {...s,hide,scale:.7,setEnc:e=>this.setState({enc:e.target.checked}),setOuter:e=>this.setState({outer:e.target.checked}),setThumb:e=>this.setState({thumb:e.target.value})};}
+}
+</script>
+</body>
+</html>

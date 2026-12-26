@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Matrix tester</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
+<style>
+body{margin:0;color-scheme:dark}
+a{color:#f7a948}a:hover{color:#ffc682}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #f7a948;outline-offset:2px}
+input[type=checkbox],input[type=range]{accent-color:#f7a948}
+</style>
+</helmet>
+<div style="position: relative; min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; background: #232323; color: #ffffff; font-family: 'IBM Plex Sans', 'IBM Plex Sans KR', system-ui, sans-serif; font-size: 14px">
+<dc-import name="TopBar" active="Matrix tester" hint-size="100%,105px"></dc-import>
+<main style="flex: 1 0 auto; box-sizing: border-box; padding: 40px 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 32px">
+<dc-import name="Keyboard" blank="{{ true }}" pressed="{{ pressed }}" on="{{ on }}" on-pick="{{ press }}" hint-size="100%,284px"></dc-import>
+<div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 28px; color: #d6d6d6">
+<span style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 18px; height: 18px; border-radius: 3px; background: #ffc682"></span>Pressed now</span>
+<span style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 18px; height: 18px; border-radius: 3px; background: #9b9b9b"></span>Already tested</span>
+<span style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 18px; height: 18px; border-radius: 3px; background: #404040"></span>Not tested</span></div>
+</main><footer style="min-height: 64px; box-sizing: border-box; padding: 12px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; border-top: 1px solid #454545; background: #2c2c2c">
+<p style="margin: 0; color: #d6d6d6"><sc-if value="{{ locked }}" hint-placeholder-val="{{ false }}">Unlock the keyboard before testing:</sc-if><sc-if value="{{ ready }}" hint-placeholder-val="{{ true }}">{{ count }} of 42 keys tested</sc-if></p>
+<div style="margin-left: auto; display: flex; gap: 8px"><sc-if value="{{ locked }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ unlock }}" style="height: 40px; padding: 0 20px; border: 1px solid #f7a948; border-radius: 4px; background: #f7a948; color: #232323; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap">Unlock</button></sc-if><button type="button" onClick="{{ reset }}" style="height: 40px; padding: 0 16px; border: 1px solid #5a5a5a; border-radius: 4px; background: #404040; color: #ffffff; font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap">Reset</button></div>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"locked": {"editor": "boolean", "default": false}, "$preview": {"width": 1280, "height": 760}}'>
+class Component extends DCLogic {
+constructor(p){super(p);this.state={locked:null,pressed:[17],on:[0,1,2,3,4,5,12,13,14,15,16]};}
+renderVals(){const s=this.state,locked=s.locked??!!this.props.locked;return {locked,ready:!locked,pressed:locked?[]:s.pressed,on:locked?[]:s.on,count:new Set([...s.on,...s.pressed].filter(i=>i<42)).size,
+press:id=>!locked&&this.setState({on:[...new Set([...s.on,...s.pressed])],pressed:[id]}),unlock:()=>this.setState({locked:false}),reset:()=>this.setState({on:[],pressed:[]})};}
+}
+</script>
+</body>
+</html>

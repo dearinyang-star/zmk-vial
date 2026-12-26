@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Confirmations and warnings</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
+<style>
+body{margin:0;color-scheme:dark}
+a{color:#f7a948}a:hover{color:#ffc682}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #f7a948;outline-offset:2px}
+input[type=checkbox],input[type=range]{accent-color:#f7a948}
+</style>
+</helmet>
+<div style="box-sizing: border-box; padding: 32px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 24px; background: #232323">
+<section style="box-sizing: border-box; padding: 28px; display: flex; flex-direction: column; border: 1px solid #5a5a5a; border-radius: 8px; background: #353535; color: #ffffff; font-family: 'IBM Plex Sans', 'IBM Plex Sans KR', system-ui, sans-serif; font-size: 14px; line-height: 1.5; gap: 12px"><h2 style="margin: 0; font-size: 16px; font-weight: 600">Load this layout?</h2><p style="margin: 0; color: #d6d6d6; text-wrap: pretty">Saved keymap belongs to a different keyboard, are you sure you want to continue?</p><div style="margin-top: auto; padding-top: 8px; display: flex; justify-content: flex-end; gap: 8px"><button type="button" style="height: 40px; padding: 0 16px; border: 1px solid #5a5a5a; border-radius: 4px; background: #404040; color: #ffffff; font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap">Cancel</button><button type="button" style="height: 40px; padding: 0 20px; border: 1px solid #f7a948; border-radius: 4px; background: #f7a948; color: #232323; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap">Load layout</button></div></section>
+<section style="box-sizing: border-box; padding: 28px; display: flex; flex-direction: column; border: 1px solid #5a5a5a; border-radius: 8px; background: #353535; color: #ffffff; font-family: 'IBM Plex Sans', 'IBM Plex Sans KR', system-ui, sans-serif; font-size: 14px; line-height: 1.5; gap: 12px"><h2 style="margin: 0; font-size: 16px; font-weight: 600">Reset settings?</h2><p style="margin: 0; color: #d6d6d6; text-wrap: pretty">Reset all settings to default values?</p><div style="margin-top: auto; padding-top: 8px; display: flex; justify-content: flex-end; gap: 8px"><button type="button" style="height: 40px; padding: 0 16px; border: 1px solid #5a5a5a; border-radius: 4px; background: #404040; color: #ffffff; font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap">Cancel</button><button type="button" style="height: 40px; padding: 0 20px; border: 1px solid #f7a948; border-radius: 4px; background: #f7a948; color: #232323; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap">Reset settings</button></div></section>
+<section style="box-sizing: border-box; padding: 28px; display: flex; flex-direction: column; border: 1px solid #5a5a5a; border-radius: 8px; background: #353535; color: #ffffff; font-family: 'IBM Plex Sans', 'IBM Plex Sans KR', system-ui, sans-serif; font-size: 14px; line-height: 1.5; gap: 12px"><h2 style="margin: 0; font-size: 16px; font-weight: 600">Unsupported protocol version</h2><p style="margin: 0; color: #d6d6d6; text-wrap: pretty">This keyboard uses a protocol this version of Vial cannot read. Please download latest Vial from <a href="https://get.vial.today/">get.vial.today</a>.</p><div style="margin-top: auto; padding-top: 8px; display: flex; justify-content: flex-end; gap: 8px"><button type="button" style="height: 40px; padding: 0 20px; border: 1px solid #f7a948; border-radius: 4px; background: #f7a948; color: #232323; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap">OK</button></div></section>
+<section style="box-sizing: border-box; padding: 28px; display: flex; flex-direction: column; border: 1px solid #5a5a5a; border-radius: 8px; background: #353535; color: #ffffff; font-family: 'IBM Plex Sans', 'IBM Plex Sans KR', system-ui, sans-serif; font-size: 14px; line-height: 1.5; gap: 12px"><h2 style="margin: 0; font-size: 16px; font-weight: 600">Example keyboard UID</h2><p style="margin: 0; color: #d6d6d6; text-wrap: pretty">An example keyboard UID was detected. Please change your keyboard UID to be unique before you ship!</p><div style="margin-top: auto; padding-top: 8px; display: flex; justify-content: flex-end; gap: 8px"><button type="button" style="height: 40px; padding: 0 20px; border: 1px solid #f7a948; border-radius: 4px; background: #f7a948; color: #232323; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap">OK</button></div></section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 960, "height": 480}}'>
+class Component extends DCLogic {
+renderVals(){return {};}
+}
+</script>
+</body>
+</html>

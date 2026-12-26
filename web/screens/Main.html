@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Keymap</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
+<style>
+body{margin:0;color-scheme:dark}
+a{color:#f7a948}a:hover{color:#ffc682}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #f7a948;outline-offset:2px}
+input[type=checkbox],input[type=range]{accent-color:#f7a948}
+</style>
+</helmet>
+<div style="position: relative; min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; background: #232323; color: #ffffff; font-family: 'IBM Plex Sans', 'IBM Plex Sans KR', system-ui, sans-serif; font-size: 14px">
+<dc-import name="TopBar" active="Keymap" hint-size="100%,105px"></dc-import>
+<main style="flex: 1 0 auto; display: flex; flex-direction: column">
+<div style="padding: 16px 24px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px">
+<div role="group" aria-label="Layer" style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px"><span style="margin-right: 8px; color: #d6d6d6">Layer</span>
+<sc-for list="{{ layers }}" as="l" hint-placeholder-count="4"><button type="button" onClick="{{ l.pick }}" aria-pressed="{{ l.on }}" style="width: 40px; height: 40px; border: 1px solid {{ l.line }}; border-radius: 4px; background: {{ l.bg }}; color: {{ l.ink }}; font: inherit; font-weight: 600; cursor: pointer">{{ l.n }}</button></sc-for>
+</div>
+<p style="margin: 0; color: #c4c4c4">{{ hint }}</p>
+<div role="group" aria-label="Keyboard size" style="margin-left: auto; display: flex; gap: 4px"><button type="button" onClick="{{ smaller }}" aria-label="Smaller" style="height: 40px; padding: 0 16px; border: 1px solid #5a5a5a; border-radius: 4px; background: #404040; color: #ffffff; font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; width: 40px; padding: 0">−</button><button type="button" onClick="{{ larger }}" aria-label="Larger" style="height: 40px; padding: 0 16px; border: 1px solid #5a5a5a; border-radius: 4px; background: #404040; color: #ffffff; font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; width: 40px; padding: 0">+</button></div>
+</div>
+<div style="flex: 1 0 auto; padding: 20px 24px 24px; display: flex; flex-direction: column; justify-content: center">
+<dc-import name="Keyboard" labels="{{ labels }}" selected="{{ sel }}" selected-inner="{{ inner }}" scale="{{ scale }}" on-pick="{{ pickKey }}" on-any="{{ openAny }}" hint-size="100%,284px"></dc-import>
+</div>
+<dc-import name="KeycodePicker" basic-only="{{ inner }}" on-pick="{{ assign }}" on-any="{{ openAny }}" hint-size="100%,485px"></dc-import>
+</main>
+<sc-if value="{{ any }}" hint-placeholder-val="{{ false }}"><div style="position: absolute; inset: 0; z-index: 30; padding: 200px 24px; display: flex; justify-content: center; align-items: flex-start; background: rgba(0,0,0,.6)"><dc-import name="AnyKeycode" on-close="{{ closeAny }}" hint-size="440px,214px"></dc-import></div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 1280, "height": 980}}'>
+const T='▽';
+const L0=['Tab','Q','W','E','R','T','Y','U','I','O','P','Bksp','LCtl_T»Esc','A','S','D','F','G','H','J','K','L',':\n;','"\n\'','LShift','Z','X','C','V','B','N','M','<\n,','>\n.','?\n/','RShift','LGui','MO(1)','Space','Enter','LT 2»Bksp','RAlt','Vol -','Vol +','Page\nUp','Page\nDown'];
+const L1=['~\n`','!\n1','@\n2','#\n3','$\n4','%\n5','^\n6','&\n7','*\n8','(\n9',')\n0','Del',T,'F1','F2','F3','F4','F5','Left','Down','Up','Right','Home','End',T,'F6','F7','F8','F9','F10','F11','F12',T,T,T,T,T,T,T,T,'MO(3)',T,T,T,T,T];
+const L2=['~','!','@','#','$','%','^','&','*','(',')',T,T,T,T,T,T,T,'_\n-','+\n=','{\n[','}\n]','|\n\\',T,T,T,T,T,T,T,'_','+','{','}','|',T,T,'MO(3)',T,T,T,T,T,T,T,T];
+const L3=['Boot-\nloader',T,T,T,T,T,T,T,T,T,T,T,'RGB\nToggle','Hue +','Sat +','Bright +',T,T,T,T,T,T,T,T,'RGB\nMode +','Hue -','Sat -','Bright -',T,T,T,T,T,T,T,T,T,T,T,T,T,T,T,T,T,T];
+class Component extends DCLogic {
+constructor(p){super(p);this.state={layer:0,sel:16,inner:false,scale:1,any:false,maps:[L0,L1,L2,L3]};}
+assign(label){const s=this.state;if(s.sel<0)return;const maps=s.maps.map(m=>m.slice()),m=maps[s.layer];
+if(s.inner)m[s.sel]=m[s.sel].split('»')[0]+'»'+label;else m[s.sel]=label.endsWith('(kc)')?label.replace('\n(kc)','')+'»':label;
+this.setState({maps,sel:(s.sel+1)%46,inner:false});}
+renderVals(){const s=this.state,z=d=>()=>this.setState({scale:Math.min(1.4,Math.max(.6,Math.round((s.scale+d)*10)/10))});
+return {labels:s.maps[s.layer],sel:s.sel,inner:s.inner,scale:s.scale,any:s.any,smaller:z(-.1),larger:z(.1),
+hint:s.sel<0?'Select a key to change it.':s.inner?'Pick the keycode sent on tap.':'Pick a keycode below. It is written to the keyboard right away.',
+layers:[0,1,2,3].map(n=>({n:String(n),on:n===s.layer,bg:n===s.layer?'#f7a948':'#404040',line:n===s.layer?'#f7a948':'#5a5a5a',ink:n===s.layer?'#232323':'#ffffff',pick:()=>this.setState({layer:n,sel:-1,inner:false})})),
+pickKey:(id,inner)=>this.setState({sel:id,inner}),assign:l=>this.assign(l),openAny:()=>s.sel>=0&&this.setState({any:true}),
+closeAny:v=>{this.setState({any:false});if(v){const m=v.match(/^(LCTL|LSFT|LALT|LGUI)\(KC_([A-Z])\)$/),k=v.match(/^KC_([A-Z])$/);this.assign(k?k[1]:m&&!s.inner?({LCTL:'LCtl',LSFT:'LSft',LALT:'LAlt',LGUI:'LGui'})[m[1]]+'»'+m[2]:v);}}};
+}}
+</script>
+</body>
+</html>

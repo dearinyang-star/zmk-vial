@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Key slot</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
+<style>
+body{margin:0;color-scheme:dark}
+a{color:#f7a948}a:hover{color:#ffc682}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #f7a948;outline-offset:2px}
+input[type=checkbox],input[type=range]{accent-color:#f7a948}
+</style>
+</helmet>
+<div style="position: relative; width: 51px; height: 51px; font-family: 'IBM Plex Sans', 'IBM Plex Sans KR', system-ui, sans-serif">
+<button type="button" onClick="{{ pick }}" aria-label="{{ aria }}" style="position: absolute; inset: 0; padding: 0; border: 0; border-radius: 4px; background: #2b2b2b; box-shadow: {{ ring }}; color: #ffffff; font: inherit; cursor: pointer">
+<span style="position: absolute; left: 5px; right: 5px; top: 3px; bottom: 8px; border-radius: 4px; background: #484848"></span>
+<span style="position: absolute; left: 0; right: 0; top: 3px; bottom: {{ tb }}px; display: flex; align-items: center; justify-content: center; text-align: center; white-space: pre-line; font-size: {{ fs }}px; line-height: 1.15">{{ label }}</span>
+</button>
+<sc-if value="{{ masked }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ pickInner }}" aria-label="Tap keycode" style="position: absolute; left: 5px; right: 5px; top: 18px; bottom: 8px; padding: 0; border: 0; border-radius: 4px; background: #5c5c5c; box-shadow: {{ ringInner }}; color: #ffffff; font: inherit; font-size: 12px; cursor: pointer">{{ inner }}</button></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"label": {"editor": "text", "default": "Esc"}, "selected": {"editor": "boolean", "default": false}, "onPick": {"editor": null}, "$preview": {"width": 51, "height": 51}}'>
+class Component extends DCLogic {
+renderVals(){const p=this.props,a=String(p.label??'Esc').split('»'),m=a.length>1,s=!!p.selected,i=!!p.selectedInner;
+return {label:a[0],inner:a[1]||'',masked:m,tb:m?33:8,fs:m?10:12,aria:(p.slot??'Key')+': '+(a[0].replace('\n',' ')||'empty'),ring:s&&!i?'0 0 0 2px #f7a948':'none',ringInner:s&&i?'0 0 0 2px #f7a948':'none',pick:()=>p.onPick&&p.onPick(false),pickInner:()=>p.onPick&&p.onPick(true)};}}
+</script>
+</body>
+</html>

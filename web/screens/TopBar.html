@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Top bar</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
+<style>
+body{margin:0;color-scheme:dark}
+a{color:#f7a948}a:hover{color:#ffc682}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #f7a948;outline-offset:2px}
+input[type=checkbox],input[type=range]{accent-color:#f7a948}
+</style>
+</helmet>
+<div style="background: #353535; color: #ffffff; font-family: 'IBM Plex Sans', 'IBM Plex Sans KR', system-ui, sans-serif; font-size: 14px">
+<header style="min-height: 56px; box-sizing: border-box; padding: 8px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px">
+<a href="Main.dc.html" style="color: #ffffff; font-size: 18px; font-weight: 600; text-decoration: none">Vial</a>
+<label style="display: flex; align-items: center; gap: 8px"><span style="color: #c4c4c4; font-size: 13px">Keyboard</span>
+<select style="height: 40px; box-sizing: border-box; padding: 0 12px; border: 1px solid #6e6e6e; border-radius: 4px; background: #1b1b1b; color: #ffffff; font: inherit; font-size: 14px; min-width: 240px"><option>Sample Split 42</option></select></label>
+<a href="NoDevice.dc.html" style="height: 40px; padding: 0 16px; border: 1px solid #5a5a5a; border-radius: 4px; background: #404040; color: #ffffff; font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; box-sizing: border-box; display: inline-flex; align-items: center; text-decoration: none">Connect keyboard</a>
+<nav aria-label="Menu" style="margin-left: auto; display: flex; flex-wrap: wrap; gap: 4px">
+<sc-for list="{{ menus }}" as="m" hint-placeholder-count="5">
+<div style="position: relative">
+<button type="button" onClick="{{ m.toggle }}" aria-expanded="{{ m.open }}" style="height: 40px; padding: 0 12px; border: 0; border-radius: 4px; background: {{ m.bg }}; color: #ffffff; font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap">{{ m.title }}</button>
+<sc-if value="{{ m.open }}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; z-index: 20; top: 44px; right: 0; min-width: 260px; max-height: 420px; overflow-y: auto; box-sizing: border-box; padding: 6px; display: flex; flex-direction: column; border: 1px solid #5a5a5a; border-radius: 6px; background: #353535; box-shadow: 0 12px 28px rgba(0,0,0,.45)">
+<sc-for list="{{ m.items }}" as="it" hint-placeholder-count="2">
+<sc-if value="{{ it.href }}" hint-placeholder-val="{{ false }}"><a href="{{ it.href }}" style="min-height: 40px; box-sizing: border-box; padding: 10px 12px; border-radius: 4px; color: #ffffff; text-decoration: none">{{ it.label }}</a></sc-if>
+<sc-if value="{{ it.act }}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{ it.act }}" style="min-height: 40px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 24px; border: 0; border-radius: 4px; background: {{ it.bg }}; color: #ffffff; font: inherit; font-size: 14px; text-align: left; cursor: pointer"><span>{{ it.label }}</span><span style="color: #c4c4c4; font-size: 12px">{{ it.key }}</span></button></sc-if>
+</sc-for>
+</div>
+</sc-if>
+</div>
+</sc-for>
+</nav>
+</header>
+<nav aria-label="Editors" style="padding: 0 16px; display: flex; flex-wrap: wrap; border-top: 1px solid #454545; border-bottom: 1px solid #1b1b1b">
+<sc-for list="{{ tabs }}" as="t" hint-placeholder-count="10">
+<a href="{{ t.href }}" aria-current="{{ t.cur }}" style="height: 48px; box-sizing: border-box; padding: 0 12px; display: inline-flex; align-items: center; border-bottom: 3px solid {{ t.line }}; color: {{ t.color }}; font-weight: 500; text-decoration: none; white-space: nowrap">{{ t.label }}</a>
+</sc-for>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"active": {"editor": "enum", "default": "Keymap", "options": ["Keymap", "Layout", "Macros", "Lighting", "Tap Dance", "Combos", "Key Overrides", "Alt Repeat Key", "QMK Settings", "Matrix tester"]}, "$preview": {"width": 1280, "height": 106}}'>
+class Component extends DCLogic {
+constructor(p){super(p);this.state={open:null,keymap:'QWERTY',theme:'Dark'};}
+renderVals(){
+const active=this.props.active??'Keymap';
+const T=[['Keymap','Main'],['Layout','Layout'],['Macros','Macros'],['Lighting','Lighting'],['Tap Dance','TapDance'],['Combos','Combos'],['Key Overrides','KeyOverrides'],['Alt Repeat Key','AltRepeatKey'],['QMK Settings','QmkSettings'],['Matrix tester','MatrixTester']];
+const s=this.state, close=()=>this.setState({open:null});
+const radio=(k,xs)=>xs.map(x=>({label:x,key:s[k]===x?'Selected':'',bg:s[k]===x?'#505050':'transparent',act:()=>this.setState({[k]:x,open:null})}));
+const item=(label,key)=>({label,key:key||'',bg:'transparent',act:close});
+const M=[['File',[item('Load saved layout...','Ctrl+O'),item('Save current layout...','Ctrl+S')]],
+['Keyboard layout',radio('keymap',["QWERTY", "Brazilian (QWERTY)", "Canadian CSA (QWERTY)", "Colemak", "Colemak DH (ANSI)", "Colemak DH (ISO)", "Colemak DH (Matrix)", "Croatian (QWERTZ)", "Danish (QWERTY)", "Dvorak", "EurKey (QWERTY)", "French (AZERTY)", "French (MAC)", "French (BÉPO)", "German (QWERTZ)", "Hebrew (Standard)", "Hungarian (QWERTZ)", "Italian (QWERTY)", "Japanese (QWERTY)", "Latin American (QWERTY)", "Norwegian (QWERTY)", "Portuguese (QWERTY)", "Polish (QWERTY)", "Russian (ЙЦУКЕН)", "Slovak (QWERTY)", "Spanish (QWERTY)", "Spanish (Dvorak)", "Swedish (QWERTY)", "Swedish (SWERTY)", "Swiss (QWERTZ)", "Turkish (QWERTY)", "UK (QWERTY)", "Ukrainian (ЙЦУКЕН)", "US - International (QWERTY)"])],
+['Security',[{label:'Unlock',href:'Unlock.dc.html'},item('Lock'),{label:'Reboot to bootloader',href:'Unlock.dc.html'}]],
+['Theme',radio('theme',["System","Light","Dark","Arc","Nord","Olivia","Dracula","Bliss","Catppuccin Latte","Catppuccin Frappé","Catppuccin Macchiato","Catppuccin Mocha"])],
+['About',[{label:'About Sample Split 42...',href:'AboutKeyboard.dc.html'},{label:'About Vial...',href:'AboutVial.dc.html'}]]];
+return {tabs:T.map(([label,f])=>({label,href:f+'.dc.html',cur:label===active?'page':undefined,line:label===active?'#f7a948':'transparent',color:label===active?'#ffffff':'#c4c4c4'})),
+menus:M.map(([title,items])=>({title,items,open:s.open===title,bg:s.open===title?'#505050':'transparent',toggle:()=>this.setState({open:s.open===title?null:title})}))};
+}}
+</script>
+</body>
+</html>

@@ -1,0 +1,199 @@
+/* Vial 테마 토큰. themes.py 원본 값과 QColor.lighter/darker 계산으로 만든 CSS 변수 */
+[data-theme="light"] {
+  --window: #efebe7;
+  --page: #ffffff;
+  --surface-alt: #f7f5f3;
+  --text: #000000;
+  --tooltip-bg: #ffffdc;
+  --tooltip-text: #000000;
+  --highlight: #308cc6;
+  --link: #0000ff;
+  --key-side: #efebe7;
+  --key-top: #ffffff;
+  --key-mask: #f6f2ee;
+  --key-on-side: #205d84;
+  --key-on-top: #2875a5;
+  --accent: #0000ff;
+  --accent-ink: #ffffff;
+}
+:root, [data-theme="dark"] {
+  --window: #353535;
+  --page: #232323;
+  --surface-alt: #353535;
+  --text: #ffffff;
+  --tooltip-bg: #191919;
+  --tooltip-text: #ffffff;
+  --highlight: #bababa;
+  --link: #f7a948;
+  --key-side: #353535;
+  --key-top: #404040;
+  --key-mask: #505050;
+  --key-on-side: #7c7c7c;
+  --key-on-top: #9b9b9b;
+  --accent: #f7a948;
+  --accent-ink: #232323;
+}
+[data-theme="arc"] {
+  --window: #353945;
+  --page: #353945;
+  --surface-alt: #404552;
+  --text: #d3dae3;
+  --tooltip-bg: #4b5162;
+  --tooltip-text: #d3dae3;
+  --highlight: #5294e2;
+  --link: #89b1e0;
+  --key-side: #353945;
+  --key-top: #404453;
+  --key-mask: #505668;
+  --key-on-side: #376397;
+  --key-on-top: #447bbc;
+  --accent: #89b1e0;
+  --accent-ink: #232323;
+}
+[data-theme="nord"] {
+  --window: #2e3440;
+  --page: #2e3440;
+  --surface-alt: #434c5e;
+  --text: #eceff4;
+  --tooltip-bg: #4c566a;
+  --tooltip-text: #eceff4;
+  --highlight: #88c0d0;
+  --link: #88c0d0;
+  --key-side: #2e3440;
+  --key-top: #373e4d;
+  --key-mask: #454e60;
+  --key-on-side: #5b808b;
+  --key-on-top: #71a0ad;
+  --accent: #88c0d0;
+  --accent-ink: #232323;
+}
+[data-theme="olivia"] {
+  --window: #181818;
+  --page: #181818;
+  --surface-alt: #2c2c2c;
+  --text: #d9d9d9;
+  --tooltip-bg: #363636;
+  --tooltip-text: #d9d9d9;
+  --highlight: #fabcad;
+  --link: #fabcad;
+  --key-side: #181818;
+  --key-top: #1d1d1d;
+  --key-mask: #242424;
+  --key-on-side: #a77d73;
+  --key-on-top: #d09d90;
+  --accent: #fabcad;
+  --accent-ink: #232323;
+}
+[data-theme="dracula"] {
+  --window: #282a36;
+  --page: #282a36;
+  --surface-alt: #44475a;
+  --text: #f8f8f2;
+  --tooltip-bg: #6272a4;
+  --tooltip-text: #f8f8f2;
+  --highlight: #8be9fd;
+  --link: #8be9fd;
+  --key-side: #282a36;
+  --key-top: #303241;
+  --key-mask: #3c3f51;
+  --key-on-side: #5d9ba9;
+  --key-on-top: #74c2d3;
+  --accent: #8be9fd;
+  --accent-ink: #232323;
+}
+[data-theme="bliss"] {
+  --window: #343434;
+  --page: #343434;
+  --surface-alt: #3b3b3b;
+  --text: #cbc8c9;
+  --tooltip-bg: #424242;
+  --tooltip-text: #cbc8c9;
+  --highlight: #f5d1c8;
+  --link: #f5d1c8;
+  --key-side: #343434;
+  --key-top: #3e3e3e;
+  --key-mask: #4e4e4e;
+  --key-on-side: #a38b85;
+  --key-on-top: #ccaea7;
+  --accent: #f5d1c8;
+  --accent-ink: #232323;
+}
+[data-theme="catppuccin-latte"] {
+  --window: #eff1f5;
+  --page: #eff1f5;
+  --surface-alt: #e6e9ef;
+  --text: #4c4f69;
+  --tooltip-bg: #e6e9ef;
+  --tooltip-text: #4c4f69;
+  --highlight: #8839ef;
+  --link: #dd7878;
+  --key-side: #eff1f5;
+  --key-top: #ffffff;
+  --key-mask: #ffffff;
+  --key-on-side: #5b269f;
+  --key-on-top: #7130c7;
+  --accent: #dd7878;
+  --accent-ink: #232323;
+}
+[data-theme="catppuccin-frappe"] {
+  --window: #303446;
+  --page: #303446;
+  --surface-alt: #292c3c;
+  --text: #c6d0f5;
+  --tooltip-bg: #292c3c;
+  --tooltip-text: #c6d0f5;
+  --highlight: #ca9ee6;
+  --link: #eebebe;
+  --key-side: #303446;
+  --key-top: #3a3e54;
+  --key-mask: #484e69;
+  --key-on-side: #876999;
+  --key-on-top: #a884c0;
+  --accent: #eebebe;
+  --accent-ink: #232323;
+}
+[data-theme="catppuccin-macchiato"] {
+  --window: #24273a;
+  --page: #24273a;
+  --surface-alt: #1e2030;
+  --text: #cad3f5;
+  --tooltip-bg: #1e2030;
+  --tooltip-text: #cad3f5;
+  --highlight: #c6a0f6;
+  --link: #f0c6c6;
+  --key-side: #24273a;
+  --key-top: #2b2f46;
+  --key-mask: #363b57;
+  --key-on-side: #846ba4;
+  --key-on-top: #a585cd;
+  --accent: #f0c6c6;
+  --accent-ink: #232323;
+}
+[data-theme="catppuccin-mocha"] {
+  --window: #1e1e2e;
+  --page: #1e1e2e;
+  --surface-alt: #181825;
+  --text: #cdd6f4;
+  --tooltip-bg: #181825;
+  --tooltip-text: #cdd6f4;
+  --highlight: #cba6f7;
+  --link: #f2cdcd;
+  --key-side: #1e1e2e;
+  --key-top: #242437;
+  --key-mask: #2d2d45;
+  --key-on-side: #876fa5;
+  --key-on-top: #a98ace;
+  --accent: #f2cdcd;
+  --accent-ink: #232323;
+}
+
+/* 키캡 비율. --u 는 1u 간격이며 원본 비율은 constants.py 기준 */
+:root {
+  --u: 54px;
+  --key-gap: calc(var(--u) * 0.0588);
+  --key-radius: calc(var(--u) * 0.08);
+  --key-inset-side: calc(var(--u) * 0.1);
+  --key-inset-top: calc(var(--u) * 0.05);
+  --key-inset-bottom: calc(var(--u) * 0.15);
+  --key-mask-height: 65%;
+}

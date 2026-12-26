@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Keyboard</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
+<style>
+body{margin:0;color-scheme:dark}
+a{color:#f7a948}a:hover{color:#ffc682}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #f7a948;outline-offset:2px}
+input[type=checkbox],input[type=range]{accent-color:#f7a948}
+</style>
+</helmet>
+<div style="max-width: 100%; overflow-x: auto; font-family: 'IBM Plex Sans', 'IBM Plex Sans KR', system-ui, sans-serif">
+<div style="position: relative; margin: 0 auto; width: {{ w }}px; height: {{ h }}px">
+<sc-for list="{{ keys }}" as="k" hint-placeholder-count="46">
+<div style="position: absolute; left: {{ k.x }}px; top: {{ k.y }}px; width: {{ k.w }}px; height: {{ k.h }}px; transform: rotate({{ k.r }}deg)">
+<button type="button" onClick="{{ k.pick }}" onDoubleClick="{{ k.any }}" disabled="{{ k.disabled }}" aria-label="{{ k.aria }}" aria-pressed="{{ k.sel }}" style="position: absolute; inset: 0; padding: 0; border: 0; border-radius: {{ k.rad }}; background: {{ k.base }}; box-shadow: {{ k.ring }}; color: {{ k.ink }}; font: inherit; cursor: {{ k.cursor }}">
+<span style="position: absolute; left: {{ k.sx }}px; right: {{ k.sx }}px; top: {{ k.st }}px; bottom: {{ k.sb }}px; border-radius: {{ k.rad }}; background: {{ k.top }}"></span>
+<span style="position: absolute; left: 0; right: 0; top: {{ k.tt }}px; bottom: {{ k.tb }}px; display: flex; align-items: center; justify-content: center; text-align: center; white-space: pre-line; font-size: {{ k.fs }}px; line-height: 1.15">{{ k.label }}</span>
+</button>
+<sc-if value="{{ k.masked }}" hint-placeholder-val="{{ false }}">
+<button type="button" onClick="{{ k.pickInner }}" onDoubleClick="{{ k.any }}" disabled="{{ k.disabled }}" aria-label="{{ k.ariaInner }}" style="position: absolute; left: {{ k.sx }}px; right: {{ k.sx }}px; top: 35%; bottom: {{ k.sb }}px; padding: 0; border: 0; border-radius: {{ k.rad }}; background: #505050; box-shadow: {{ k.ringInner }}; color: #ffffff; font: inherit; font-size: {{ k.fsi }}px; line-height: 1.1; white-space: pre-line; cursor: {{ k.cursor }}">{{ k.inner }}</button>
+</sc-if>
+<sc-if value="{{ k.enc }}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" style="position: absolute; left: -6px; top: 50%; margin-top: -6px"><path d="{{ k.arrow }}" fill="#ffffff"></path></svg></sc-if>
+</div>
+</sc-for>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"scale": {"editor": "range", "default": 1, "min": 0.5, "max": 1.4, "step": 0.1}, "readonly": {"editor": "boolean", "default": false}, "labels": {"editor": null}, "onPick": {"editor": null}, "$preview": {"width": 850, "height": 290}}'>
+const GEO=(()=>{const g=[],off=[.3,.3,.1,0,.1,.2],W=15.25;
+for(let r=0;r<3;r++){for(let c=0;c<6;c++)g.push([c,r+off[c],0]);for(let c=0;c<6;c++)g.push([W-6+c,r+off[5-c],0]);}
+[[3.5,3.35,0],[4.62,3.47,12],[5.78,3.82,24]].forEach(t=>g.push(t));
+[[5.78,3.82,24],[4.62,3.47,12],[3.5,3.35,0]].forEach(t=>g.push([W-1-t[0],t[1],-t[2]]));
+g.push([6.3,.1,0,1],[6.3,1.15,0,2],[7.95,.1,0,1],[7.95,1.15,0,2]);return g;})();
+const DEF=['Tab','Q','W','E','R','T','Y','U','I','O','P','Bksp','LCtl_T»Esc','A','S','D','F','G','H','J','K','L',':\n;','"\n\'','LShift','Z','X','C','V','B','N','M','<\n,','>\n.','?\n/','RShift','LGui','MO(1)','Space','Enter','LT 2»Bksp','RAlt','Vol -','Vol +','Page\nUp','Page\nDown'];
+class Component extends DCLogic {
+renderVals(){
+const p=this.props,sc=p.scale??1,U=54*sc,labels=p.labels??DEF,hide=p.hide??[],on=p.on??[],pr=p.pressed??[],sel=p.selected??-1,si=!!p.selectedInner,off=!!p.readonly;
+const keys=[];GEO.forEach((g,id)=>{if(hide.includes(id))return;
+const raw=String(labels[id]??''),masked=raw.includes('»'),a=raw.split('»'),isP=pr.includes(id),isO=on.includes(id),s=sel===id;
+const enc=!!g[3];const base=isP?'#f7a948':isO?'#7c7c7c':'#353535',top=isP?'#ffc682':isO?'#9b9b9b':'#404040';
+keys.push({x:g[0]*U+6,y:g[1]*U+4,w:U-3*sc,h:U-3*sc,r:g[2],rad:enc?'50%':Math.max(2,Math.round(4.3*sc))+'px',base,top,ink:isP||isO?'#232323':'#ffffff',
+sx:5.4*sc,st:2.7*sc,sb:8.1*sc,tt:2.7*sc,tb:masked?(U-3*sc)*.65:8.1*sc,fs:(masked?10:12)*sc,fsi:12*sc,label:p.blank?'':a[0],inner:a[1]||'',masked:masked&&!p.blank,enc,
+arrow:g[3]===1?'M1 3 L6 5 L11 3 L6 10 Z':'M1 9 L6 7 L11 9 L6 2 Z',sel:s,disabled:off,cursor:off?'default':'pointer',
+ring:s&&!si?'0 0 0 2px #f7a948':'none',ringInner:s&&si?'0 0 0 2px #f7a948':'none',
+aria:'Key '+(id+1)+': '+(a[0].replace('\n',' ')||'empty'),ariaInner:'Tap keycode: '+(a[1]||'empty'),
+any:()=>p.onAny&&p.onAny(),pick:()=>p.onPick&&p.onPick(id,false),pickInner:()=>p.onPick&&p.onPick(id,true)});});
+return {keys,w:15.25*U+10,h:5.1*U+8};
+}}
+</script>
+</body>
+</html>

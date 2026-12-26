@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Enter an arbitrary keycode</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
+<style>
+body{margin:0;color-scheme:dark}
+a{color:#f7a948}a:hover{color:#ffc682}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #f7a948;outline-offset:2px}
+input[type=checkbox],input[type=range]{accent-color:#f7a948}
+</style>
+</helmet>
+<form onSubmit="{{ ok }}" aria-label="Enter an arbitrary keycode" style="width: 440px; max-width: 100%; box-sizing: border-box; padding: 24px; display: flex; flex-direction: column; gap: 16px; border: 1px solid #5a5a5a; border-radius: 8px; background: #353535; color: #ffffff; font-family: 'IBM Plex Sans', 'IBM Plex Sans KR', system-ui, sans-serif; font-size: 14px">
+<label for="anykc" style="font-size: 18px; font-weight: 600">Enter an arbitrary keycode</label>
+<input id="anykc" type="text" value="{{ text }}" onChange="{{ change }}" spellcheck="false" style="height: 40px; box-sizing: border-box; padding: 0 12px; border: 1px solid #6e6e6e; border-radius: 4px; background: #1b1b1b; color: #ffffff; font: inherit; font-size: 14px; width: 100%; font-family: 'IBM Plex Mono', ui-monospace, monospace">
+<p aria-live="polite" style="margin: 0; color: {{ color }}">{{ message }}</p>
+<div style="display: flex; justify-content: flex-end; gap: 8px"><button type="button" onClick="{{ cancel }}" style="height: 40px; padding: 0 16px; border: 1px solid #5a5a5a; border-radius: 4px; background: #404040; color: #ffffff; font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap">Cancel</button><button type="submit" disabled="{{ bad }}" style="height: 40px; padding: 0 20px; border: 1px solid #f7a948; border-radius: 4px; background: #f7a948; color: #232323; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; opacity: {{ op }}">OK</button></div>
+</form>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"initial": {"editor": "text", "default": "LCTL(KC_C)"}, "onClose": {"editor": null}, "$preview": {"width": 440, "height": 214}}'>
+class Component extends DCLogic {
+constructor(p){super(p);this.state={text:p.initial??'LCTL(KC_C)'};}
+calc(t){t=t.trim();let m;if(/^0x[0-9a-f]+$/i.test(t))return parseInt(t,16);
+if(m=t.match(/^KC_([A-Z])$/))return m[1].charCodeAt(0)-61;
+if(m=t.match(/^(LCTL|LSFT|LALT|LGUI)\((.+)\)$/)){const v=this.calc(m[2]);return v==null?null:v|{LCTL:0x100,LSFT:0x200,LALT:0x400,LGUI:0x800}[m[1]];}return null;}
+renderVals(){const t=this.state.text,v=this.calc(t),bad=v==null,p=this.props;
+return {text:t,bad,op:bad?.45:1,color:t&&bad?'#ffb4a8':'#d6d6d6',message:!t?'Enter an expression':bad?'Invalid input':'Computed value: 0x'+v.toString(16).toUpperCase(),
+change:e=>this.setState({text:e.target.value}),cancel:()=>p.onClose&&p.onClose(null),ok:e=>{e.preventDefault();if(!bad&&p.onClose)p.onClose(t);}};}}
+</script>
+</body>
+</html>

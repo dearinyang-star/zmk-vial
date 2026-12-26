@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Combos</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
+<style>
+body{margin:0;color-scheme:dark}
+a{color:#f7a948}a:hover{color:#ffc682}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #f7a948;outline-offset:2px}
+input[type=checkbox],input[type=range]{accent-color:#f7a948}
+</style>
+</helmet>
+<div style="position: relative; min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; background: #232323; color: #ffffff; font-family: 'IBM Plex Sans', 'IBM Plex Sans KR', system-ui, sans-serif; font-size: 14px">
+<dc-import name="TopBar" active="Combos" hint-size="100%,105px"></dc-import>
+<div style="flex: 1 0 auto; display: flex; flex-wrap: wrap">
+<nav aria-label="Combos" style="position: relative; flex: 1 1 220px; min-height: 390px; background: #2c2c2c">
+<div style="position: absolute; inset: 0; box-sizing: border-box; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 2px">
+<sc-for list="{{ rail }}" as="e" hint-placeholder-count="8"><button type="button" onClick="{{ e.pick }}" aria-pressed="{{ e.on }}" style="flex: none; height: 44px; padding: 0 12px; display: flex; align-items: center; gap: 12px; border: 0; border-radius: 4px; background: {{ e.bg }}; color: #ffffff; font: inherit; text-align: left; cursor: pointer"><span style="min-width: 32px; font-weight: 600; white-space: nowrap">{{ e.n }}</span><span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #c4c4c4; font-size: 13px">{{ e.sum }}</span></button></sc-for>
+</div>
+</nav>
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 28px 40px; display: flex; flex-direction: column; gap: 20px">
+<div style="flex: 1; display: flex; flex-wrap: wrap; align-items: center; align-content: center; justify-content: center; gap: 24px 28px"><div style="display: flex; flex-direction: column; align-items: center; gap: 8px"><dc-import name="KeySlot" slot="Key 1" label="{{ k0.label }}" selected="{{ k0.sel }}" selected-inner="{{ inner }}" on-pick="{{ k0.pick }}" hint-size="51px,51px"></dc-import><span style="color: #d6d6d6">Key 1</span></div><div style="display: flex; flex-direction: column; align-items: center; gap: 8px"><dc-import name="KeySlot" slot="Key 2" label="{{ k1.label }}" selected="{{ k1.sel }}" selected-inner="{{ inner }}" on-pick="{{ k1.pick }}" hint-size="51px,51px"></dc-import><span style="color: #d6d6d6">Key 2</span></div><div style="display: flex; flex-direction: column; align-items: center; gap: 8px"><dc-import name="KeySlot" slot="Key 3" label="{{ k2.label }}" selected="{{ k2.sel }}" selected-inner="{{ inner }}" on-pick="{{ k2.pick }}" hint-size="51px,51px"></dc-import><span style="color: #d6d6d6">Key 3</span></div><div style="display: flex; flex-direction: column; align-items: center; gap: 8px"><dc-import name="KeySlot" slot="Key 4" label="{{ k3.label }}" selected="{{ k3.sel }}" selected-inner="{{ inner }}" on-pick="{{ k3.pick }}" hint-size="51px,51px"></dc-import><span style="color: #d6d6d6">Key 4</span></div><svg role="img" aria-label="produces" width="48" height="16" viewBox="0 0 48 16" style="margin-bottom: 28px"><path d="M0 8 H44 M37 2 L45 8 L37 14" fill="none" stroke="#f7a948" stroke-width="2"></path></svg><div style="display: flex; flex-direction: column; align-items: center; gap: 8px"><dc-import name="KeySlot" slot="Output key" label="{{ k4.label }}" selected="{{ k4.sel }}" selected-inner="{{ inner }}" on-pick="{{ k4.pick }}" hint-size="51px,51px"></dc-import><span style="color: #d6d6d6">Output key</span></div></div>
+<p style="margin: 0; text-align: center; color: #d6d6d6">Press the keys together to send the output key. Leave unused slots empty.</p>
+</main>
+</div><footer style="min-height: 64px; box-sizing: border-box; padding: 12px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; border-top: 1px solid #454545; background: #2c2c2c">
+<p style="margin: 0; color: #d6d6d6">Changes are written to the keyboard right away.</p>
+<div style="margin-left: auto; display: flex; gap: 8px"></div>
+</footer><sc-if value="{{ tray }}" hint-placeholder-val="{{ true }}">
+<div style="border-top: 1px solid #5a5a5a; background: #2c2c2c">
+<div style="padding: 8px 24px 0; display: flex; align-items: center; justify-content: space-between; gap: 16px"><p style="margin: 0; color: #d6d6d6">Keycode for <strong style="color: #ffffff">{{ trayName }}</strong></p><button type="button" onClick="{{ closeTray }}" style="height: 40px; padding: 0 16px; border: 1px solid #5a5a5a; border-radius: 4px; background: #404040; color: #ffffff; font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap">Close</button></div>
+<dc-import name="KeycodePicker" basic-only="{{ inner }}" on-pick="{{ assign }}" on-any="{{ openAny }}" hint-size="100%,485px"></dc-import>
+</div>
+</sc-if>
+<sc-if value="{{ any }}" hint-placeholder-val="{{ false }}"><div style="position: absolute; inset: 0; z-index: 30; padding: 200px 24px; display: flex; justify-content: center; align-items: flex-start; background: rgba(0,0,0,.6)"><dc-import name="AnyKeycode" on-close="{{ closeAny }}" hint-size="440px,214px"></dc-import></div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 1280, "height": 1094}}'>
+const put=(cur,l,inner)=>inner?cur.split('»')[0]+'»'+l:l.endsWith('(kc)')?l.replace('\n(kc)','')+'»':l;
+const nice=l=>(l.includes('»')?l.replace('»','(')+')':l.includes('\n')&&l.split('\n')[1].length===1?l.split('\n')[1]:l.replace('\n',' '))||'—';
+const railOf=(c,xs,sum,mod)=>xs.map((x,i)=>({n:c.names(i)+(mod&&mod(i)?'*':''),sum:sum(x),on:i===c.state.i,bg:i===c.state.i?'#505050':'transparent',pick:()=>c.setState({i,sel:null,inner:false})}));
+const slotOf=(c,k,label)=>({label,sel:c.state.sel===k,pick:inner=>c.setState({sel:k,inner})});
+const trayOf=(c,names,write)=>({tray:c.state.sel!==null,trayName:names[c.state.sel]||'',inner:c.state.inner,any:c.state.any,closeTray:()=>c.setState({sel:null,inner:false}),assign:write,openAny:()=>c.setState({any:true}),closeAny:v=>{c.setState({any:false});if(v)write(v);}});
+class Component extends DCLogic {
+constructor(p){super(p);this.state={i:0,sel:null,inner:false,any:false,sel:4,e:[['J','K','','','Esc'],['D','F','','','Tab'],['S','D','F','','LCtl»S'],...Array.from({length:5},()=>['','','','',''])]};}
+names(i){return String(i+1);}
+renderVals(){const s=this.state,c=s.e[s.i],N=['Key 1','Key 2','Key 3','Key 4','Output key'];const o={rail:railOf(this,s.e,r=>r.some(Boolean)?r.slice(0,4).filter(Boolean).map(nice).join(' + ')+' = '+nice(r[4]):'Empty')};
+N.forEach((_,k)=>{o['k'+k]=slotOf(this,k,c[k]);});return {...o,...trayOf(this,N,l=>this.setState({e:s.e.map((r,i)=>i===s.i?r.map((x,j)=>j===s.sel?put(x,l,s.inner):x):r)}))};}
+}
+</script>
+</body>
+</html>
