@@ -244,7 +244,7 @@ class Handler(BaseHTTPRequestHandler):
                 repository = '/'.join(match.groups())
                 cmd.extend(['--', f'https://github.com/{repository}.git', str(source)])
                 try:
-                    subprocess.run(cmd, check=True, env={**os.environ, 'GIT_TERMINAL_PROMPT': '0'},
+                    subprocess.run(cmd, check=True, env={**os.environ, 'GIT_TERMINAL_PROMPT': '0', **self.git_environment()},
                                    capture_output=True, text=True, timeout=300)
                 except subprocess.CalledProcessError as error:
                     raise RequestError(f'GitHub import failed: {error.stderr.strip()[-800:]}') from None
@@ -446,6 +446,9 @@ class Handler(BaseHTTPRequestHandler):
             return {'file': str(path.relative_to(source)), **keymap_data(path, source),
                     'validationWarnings': warnings[:15] if action is None else []}
 
+    def git_environment(self):
+        return {}
+
     def start_build(self, folder, data):
         with LOCK:
             source = folder / 'source'
@@ -456,7 +459,11 @@ class Handler(BaseHTTPRequestHandler):
                 if data.get('revision') != keymap_data(path)['revision']:
                     raise RequestError('The keymap changed. Reopen the file before building.', 409)
             return BUILDS.start(BUILDS.jobs / uuid4().hex, source, project, relative,
-                                data.get('targets', []), data.get('manual', []), data.get('refresh') is True)
+                                data.get('targets', []), data.get('manual', []), data.get('refresh') is True,
+                                **self.build_options(data))
+
+    def build_options(self, data):
+        return {}
 
     def payload(self):
         if self.headers.get_content_type() != 'application/json':

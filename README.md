@@ -4,7 +4,7 @@ Docker에서 ZMK 스플릿 키보드용 키맵을 편집하고 좌우 펌웨어�
 
 ## macOS 앱
 
-`macos` 브랜치에는 기존 편집 화면을 담은 Rust/Tauri 앱이 있습니다. **편집·검사는 Docker 없이 작동**하며, 펌웨어는 **Build**에서 별도 Linux 컨테이너로 생성합니다.
+`macos` 브랜치의 Rust/Tauri 앱은 **편집·검사와 Apple Silicon용 네이티브 빌드 환경 설치**를 지원합니다. **Build**에서 macOS 또는 Docker 빌드 환경을 선택할 수 있습니다.
 
 `macos` 브랜치에 푸시하면 GitHub Actions가 Apple Silicon용 앱을 빌드합니다. 빌드가 성공하면 [GitHub Releases](https://github.com/dearinyang-star/zmk-vial/releases)의 사전 릴리스에 `ZMK-Keymap-Builder-macos-arm64.zip`이 올라갑니다. ZIP을 풀면 `.app`이 나오며, 이 빌드에는 Apple Developer ID 서명과 공증이 적용되지 않습니다.
 
@@ -18,7 +18,9 @@ open "src-tauri/target/debug/bundle/macos/ZMK Keymap Builder.app"
 
 **Local folder**에서 ZMK 프로젝트를 가져오거나 **Open local keymap**으로 단독 파일을 엽니다. 앱은 프로젝트 사본을 `~/Library/Application Support/app.zmk-keymap-builder.desktop`에 보관합니다. Source와 Build의 저장 버튼은 macOS 파일 대화상자를 사용합니다.
 
-펌웨어를 빌드하려면 Docker를 실행하고, macOS 앱에서 ZMK 매니페스트가 있는 프로젝트의 **Build**를 엽니다. 이미지가 필요하면 **Prepare build environment**를 한 번 누릅니다. Docker가 준비됐다는 안내가 표시되면 **Build firmware**를 누릅니다. 빌드 컨테이너에는 해당 작업의 사본과 별도 Docker 캐시 볼륨만 연결됩니다. 저장소에서 작업 이미지를 직접 만들려면 다음 명령을 사용할 수 있습니다.
+펌웨어를 빌드하려면 `west.yml`이 있는 ZMK 프로젝트에서 **Build**를 엽니다. **macOS (native)**에서 **Install build tools**를 한 번 누르면 앱이 Python, `west`, Git, CMake, Ninja, Zephyr SDK의 ARM 컴파일러를 사용자 캐시에 설치합니다. GitHub 프로젝트를 가져오기 전에도 같은 버튼으로 도구를 설치할 수 있습니다. 첫 설치와 ZMK 의존성 다운로드에는 인터넷이 필요합니다. 도구가 준비되면 대상을 선택하고 **Build firmware**를 누른 뒤 대상별 결과 파일을 저장합니다. 네이티브 빌드는 Zephyr 3.5와 4.1의 ARM 대상을 지원하며, 프로젝트의 빌드 스크립트는 현재 Mac 사용자 권한으로 실행됩니다. 신뢰하는 프로젝트를 사용하세요.
+
+**Docker**를 선택하면 기존 Linux 컨테이너 경로를 사용할 수 있습니다. Docker를 실행한 뒤 이미지가 없으면 **Prepare build environment**를 누릅니다. 빌드 컨테이너에는 작업 사본과 빌드 캐시 볼륨이 연결됩니다. 저장소에서 작업 이미지를 직접 만들려면 다음 명령을 사용합니다.
 
 ```sh
 ./scripts/prepare-desktop-runner.sh

@@ -7,7 +7,7 @@ import sys
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import app
-from desktop_builds import DesktopBuilds
+from native_builds import MacBuilds, select_backend
 from projects import RequestError
 
 
@@ -20,6 +20,12 @@ class DesktopRequest(app.Handler):
         if not isinstance(self.body, dict):
             raise RequestError('Expected a JSON object.')
         return self.body
+
+    def build_options(self, data):
+        return {'backend': select_backend(data.get('backend', 'docker'))}
+
+    def git_environment(self):
+        return app.BUILDS.toolchain.env() if app.BUILDS.toolchain.installed() else {}
 
     def file(self, path, download=False):
         with path.open('rb') as stream:
@@ -37,9 +43,12 @@ def dispatch(message):
     if url.scheme or url.netloc or method not in ('GET', 'POST', 'PUT', 'DELETE') or not path.startswith('/api/'):
         raise RequestError('Unknown desktop API request.', 404)
     if path == '/api/desktop/build-environment':
+        backend = select_backend(parse_qs(url.query).get('backend', ['docker'])[0])
         if method == 'GET':
-            return {'status': 200, 'body': app.BUILDS.environment()}
+            return {'status': 200, 'body': app.BUILDS.environment(backend)}
         if method == 'POST':
+            if backend == 'native':
+                return {'status': 200, 'body': app.BUILDS.prepare_native()}
             context = Path(sys._MEIPASS) / 'runner' if getattr(sys, 'frozen', False) else Path(__file__).resolve().parents[1]
             return {'status': 200, 'body': app.BUILDS.prepare(context)}
     if 'folder' in message:
@@ -75,11 +84,12 @@ def serve():
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--data', type=Path, required=True)
+    parser.add_argument('--cache', type=Path)
     args = parser.parse_args()
     app.DATA = args.data.resolve()
     app.SOURCES = app.DATA / 'mounted-sources'
     (app.DATA / 'projects').mkdir(parents=True, exist_ok=True)
-    app.BUILDS = DesktopBuilds(app.DATA)
+    app.BUILDS = MacBuilds(app.DATA, args.cache.resolve() if args.cache else app.DATA / 'cache')
     try:
         serve()
     finally:

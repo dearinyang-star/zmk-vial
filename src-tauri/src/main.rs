@@ -18,6 +18,7 @@ use zmk_keymap_builder::{
 struct Desktop {
     command: PathBuf,
     data: PathBuf,
+    cache: PathBuf,
     service: Mutex<Option<Service>>,
 }
 
@@ -29,7 +30,11 @@ fn call(app: &AppHandle, message: Value) -> Result<Value, String> {
         .map_err(|_| "The keymap service is unavailable.")?;
     if instance.is_none() {
         let mut command = Command::new(&desktop.command);
-        command.arg("--data").arg(&desktop.data);
+        command
+            .arg("--data")
+            .arg(&desktop.data)
+            .arg("--cache")
+            .arg(&desktop.cache);
         #[cfg(target_os = "macos")]
         {
             let mut paths: Vec<_> = std::env::var_os("PATH")
@@ -187,9 +192,11 @@ fn main() {
                 "zmk-service"
             });
             let data = app.path().app_data_dir()?;
+            let cache = app.path().app_cache_dir()?;
             app.manage(Desktop {
                 command,
                 data,
+                cache,
                 service: Mutex::new(None),
             });
             Ok(())
