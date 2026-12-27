@@ -1,6 +1,7 @@
+import { confirmAction } from '/dialogs.mjs';
 import { Component, h } from '/vendor/preact.module.js';
 
-export function LayerTools({ layer, layers, busy, onLayer, onSensors }) {
+export function LayerTools({ layer, layers, conditionalOrder, busy, onLayer, onSensors }) {
   const current = layers[layer];
   return h('div', { class: 'layer-tools' },
     h('details', { class: 'behavior-details' }, h('summary', null, 'Layer settings'),
@@ -11,17 +12,17 @@ export function LayerTools({ layer, layers, busy, onLayer, onSensors }) {
         defaultValue: current.label, disabled: busy })), h('button', { disabled: busy }, 'Rename layer')),
       h('div', { class: 'actions' },
         h('button', { disabled: busy, onClick: () => onLayer('duplicate') }, 'Duplicate layer'),
-        h('button', { disabled: busy || layer <= 1, onClick: () => onLayer('move', layer - 1) }, 'Move earlier'),
-        h('button', { disabled: busy || layer === 0 || layer >= layers.length - 1,
+        h('button', { disabled: busy || conditionalOrder || layer <= 1, onClick: () => onLayer('move', layer - 1) }, 'Move earlier'),
+        h('button', { disabled: busy || conditionalOrder || layer === 0 || layer >= layers.length - 1,
           onClick: () => onLayer('move', layer + 1) }, 'Move later'),
-        h('button', { disabled: busy || layer === 0, onClick: () => {
-          if (window.confirm(`Delete ${current.label}? Direct layer references will fall back to the base layer.`)) onLayer('delete');
+        h('button', { disabled: busy || conditionalOrder || layer === 0, onClick: async () => {
+          if (await confirmAction(`Delete ${current.label}? Direct layer references will fall back to the base layer.`)) onLayer('delete');
         } }, 'Delete layer')),
-      h('form', { class: 'layer-tools-row', onSubmit: event => {
+      !current.visualError && h('form', { class: 'layer-tools-row', onSubmit: async event => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
         const mode = data.get('conversion');
-        if (mode !== 'clear' || window.confirm(`Make all keys in ${current.label} transparent?`))
+        if (mode !== 'clear' || await confirmAction(`Make all editable keys in ${current.label} transparent?`))
           onLayer('fill', { mode, binding: data.get('replacement').trim() });
       } }, h('label', null, 'Convert keys', h('select', { name: 'conversion', disabled: busy },
         h('option', { value: 'transparent-to-none' }, 'Transparent → No action'),
@@ -30,7 +31,7 @@ export function LayerTools({ layer, layers, busy, onLayer, onSensors }) {
         h('option', { value: 'empty-to-none' }, 'Empty key press → No action'),
         h('option', { value: 'transparent-to-binding' }, 'Transparent → Replacement'),
         h('option', { value: 'none-to-binding' }, 'No action → Replacement'),
-        h('option', { value: 'clear' }, 'Make all keys transparent'))),
+        h('option', { value: 'clear' }, 'Make all editable keys transparent'))),
       h('label', null, 'Replacement binding', h('input', { name: 'replacement', disabled: busy, defaultValue: '&kp SPACE' })),
       h('button', { disabled: busy }, 'Apply conversion'))),
     h(SensorEditor, { key: `${layer}/${JSON.stringify(current.sensors)}`, bindings: current.sensors, busy, onSensors }));
@@ -104,7 +105,7 @@ export class ConditionalEditor extends Component {
           ? inputs.filter(value => value !== i) : [...inputs, i]}) }, label))),
     h('div', { class: 'actions' }, h('button', { class: 'primary', disabled: busy || !target || !inputs.length || inputs.includes(target) }, 'Save rule'),
       previous && h('button', { type: 'button', disabled: busy, onClick: async () => {
-        if (window.confirm(`Delete ${previous}?`) && await onSave({ action: 'remove-conditional', previous })) this.open(null);
+        if (await confirmAction(`Delete ${previous}?`) && await onSave({ action: 'remove-conditional', previous })) this.open(null);
       } }, 'Delete rule'))));
   }
 }

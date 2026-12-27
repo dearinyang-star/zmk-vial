@@ -50,7 +50,7 @@ class KeymapTests(unittest.TestCase):
 
     def test_conditionals_are_left_for_source_editing(self):
         conditional = SOURCE.replace('&kp LS(A)', '\n#if FEATURE\n&kp LS(A)\n#endif\n')
-        self.assertFalse(describe(conditional)['layers'])
+        self.assertIn('different numbers of keys', describe(conditional)['layers'][0]['visualError'])
         with self.assertRaises(ValueError):
             edit(conditional, 0, 0, '&kp C')
 

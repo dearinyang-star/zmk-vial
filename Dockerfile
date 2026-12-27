@@ -9,6 +9,7 @@ WORKDIR /app
 COPY --from=source-parser /python-packages/ /usr/local/lib/python3.12/dist-packages/
 COPY server/ /app/server/
 COPY web/ /app/web/
+RUN chmod -R a+rX /app/server /app/web
 
 ENV HOME=/home/ubuntu PYTHONDONTWRITEBYTECODE=1
 USER ubuntu

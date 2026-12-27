@@ -8,19 +8,21 @@ import re
 import shutil
 import subprocess
 from threading import Lock
+from unicodedata import normalize
 from urllib.parse import parse_qs, unquote, urlsplit
 from uuid import uuid4
 
-from builds import Builds
+from builds import Builds, cmake_args
 from custom_behaviors import add_custom_behavior, build_custom_binding, custom_behaviors, custom_binding, tap_keycode
 from combos import save_combo
-from layers import edit_layer, save_conditional, save_sensors
+from layers import check_conditional_layer_bindings, edit_layer, save_conditional, save_sensors
 from behavior_catalog import edit_catalog
-from physical_layouts import json_layouts
-from source_tools import format_bindings, manage_includes, source_warnings
+from physical_layouts import json_layouts, project_layouts
+from source_tools import format_bindings, keymap_warnings, manage_includes, required_features, selected_key_count, source_warnings
 from timing import binding_with_timing, definitions, read_timing, refresh_timing, render_timing, save_key_timings, save_timing
-from keymap import add_layer, binding_problem, binding_value, check_positions, describe, edit_bindings
-from projects import (GITHUB, MAX_KEYMAP, RequestError, add_reset_target, atomic_write, config_dir,
+from keymap import add_layer, binding_parts, binding_problem, binding_value, check_positions, describe, edit_bindings
+from projects import (GITHUB, MAX_KEYMAP, RequestError, add_matrix_target, add_reset_target, atomic_write, config_dir,
+                      enable_config_options, feature_config_names, target,
                       copy_source, keymap_data, keymap_path, matrix_file, project_data, read_json,
                       mounted_build_projects, remove_reset_target, safe_path, write_json)
 from source_syntax import check_source
@@ -32,7 +34,7 @@ WEST = Path('/firmware') if os.environ.get('ZMK_MOUNTED_WEST') == '1' else None
 OUTPUT = Path('/output') if os.environ.get('ZMK_HOST_OUTPUT') == '1' else None
 PORT = int(os.environ.get('ZMK_PORT', '8080'))
 ID = r'[a-f0-9]{32}'
-PROJECT = re.compile(rf'/api/projects/({ID})(?:/(keymap(?:/validate)?|builds|build-config|reset-target))?')
+PROJECT = re.compile(rf'/api/projects/({ID})(?:/(keymap(?:/validate)?|builds|build-config|feature-config|reset-target))?')
 JOB = re.compile(rf'/api/builds/({ID})(?:/(log|download/([\w.-]{{1,250}})))?', re.ASCII)
 LOCK = Lock()
 
@@ -55,6 +57,12 @@ class InvalidSource(RequestError):
     def __init__(self, issues):
         super().__init__('Fix the source syntax before applying it.', 422)
         self.issues = issues
+
+
+class ConfirmKeymap(RequestError):
+    def __init__(self, warnings):
+        super().__init__('Review the keymap warnings before saving.', 422)
+        self.warnings = warnings
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -91,6 +99,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise RequestError('Route not found.', 404)
         except InvalidSource as error:
             self.json({'error': str(error), 'diagnostics': error.issues}, error.status)
+        except ConfirmKeymap as error:
+            self.json({'error': str(error), 'warnings': error.warnings}, error.status)
         except RequestError as error:
             self.json({'error': str(error)}, error.status)
         except (ValueError, UnicodeError) as error:
@@ -144,11 +154,38 @@ class Handler(BaseHTTPRequestHandler):
                     raise RequestError('Build config not found.', 404)
                 self.file(path, download=True)
                 return None, None
+            if match[2] == 'build-config' and method == 'POST':
+                data = self.payload()
+                fields = {name: data[name] for name in ('board', 'shield', 'snippet', 'cmake-args', 'artifact-name')
+                          if data.get(name) not in ('', None)}
+                cmake_args(target(fields, 'preview'))
+                with LOCK:
+                    row, added = add_matrix_target(folder / 'source', fields)
+                    return {'project': project_data(folder), 'targetId': row['id'], 'added': added}, 200
+            if match[2] == 'feature-config' and method == 'POST':
+                data = self.payload()
+                source = folder / 'source'
+                with LOCK:
+                    name = body_string(data, 'config')
+                    if name not in feature_config_names(project_data(folder)['targets']):
+                        raise RequestError('Choose a project .conf file.')
+                    path = keymap_path(source, body_string(data, 'file'))
+                    model = keymap_data(path)
+                    if model['revision'] != data.get('revision'):
+                        raise RequestError('The keymap changed. Reload it before updating its configuration.', 409)
+                    options = required_features(model['source'])
+                    if not options:
+                        raise RequestError('This keymap does not request any of the supported features.')
+                    enable_config_options(source, name, options)
+                    return {'file': str((config_dir(source) / name).relative_to(source)), 'options': options}, 200
             if match[2] == 'keymap/validate' and method == 'POST':
                 relative = query.get('file', [''])[0]
-                keymap_path(folder / 'source', relative)
+                root = folder / 'source'
+                path = keymap_path(root, relative)
                 content = source_content(body_string(self.payload(), 'source'))
-                return {'diagnostics': check_source(content), 'warnings': source_warnings(content.decode())}, 200
+                edited = content.decode()
+                count = selected_key_count(project_layouts(root, path, edited))
+                return {'diagnostics': check_source(content), 'warnings': source_warnings(edited, root, path, count)}, 200
             if match[2] == 'keymap':
                 relative = query.get('file', [''])[0]
                 if method == 'GET':
@@ -159,18 +196,20 @@ class Handler(BaseHTTPRequestHandler):
             if match[2] == 'builds':
                 if method == 'GET':
                     items = sorted(BUILDS.jobs.glob('*/job.json'), key=lambda f: f.stat().st_mtime, reverse=True)
-                    jobs = [job for file in items if (job := read_json(file))['project'] == folder.name]
+                    jobs = [job for file in items if not file.is_symlink() and not file.parent.is_symlink() and
+                            (job := read_json(file))['project'] == folder.name]
                     return jobs[:20], 200
                 if method == 'POST':
                     return self.start_build(folder, self.payload()), 202
         match = JOB.fullmatch(path)
         if match and method == 'GET':
-            folder = BUILDS.jobs / match[1]
-            if not (folder / 'job.json').is_file():
+            folder = safe_path(BUILDS.jobs, match[1])
+            record = safe_path(folder, 'job.json')
+            if not record.is_file():
                 raise RequestError('Build not found.', 404)
-            job = read_json(folder / 'job.json')
+            job = read_json(record)
             if match[2] == 'log':
-                log = folder / 'build.log'
+                log = safe_path(folder, 'build.log')
                 tail = b''
                 if log.is_file():
                     with log.open('rb') as stream:
@@ -180,12 +219,12 @@ class Handler(BaseHTTPRequestHandler):
             if match[3]:
                 if not any(match[3] in row['files'] for row in job['targets']):
                     raise RequestError('Firmware not found.', 404)
-                self.file(folder / 'firmware' / match[3], download=True)
+                self.file(safe_path(folder, f'firmware/{match[3]}'), download=True)
                 return None, None
             return job, 200
         raise RequestError('Route not found.', 404)
 
-    def import_project(self, data):
+    def import_project(self, data, *, chosen_folder=None):
         kind = data.get('kind')
         temp = DATA / 'projects' / f'.import-{uuid4().hex}'
         source = temp / 'source'
@@ -218,18 +257,22 @@ class Handler(BaseHTTPRequestHandler):
                 shutil.rmtree(clone)
                 metadata = {'name': match[2], 'kind': kind, 'location': repository, 'ref': ref}
             elif kind == 'local':
-                if not SOURCES.is_dir():
-                    raise RequestError('Mount a local project with ./devrun.sh --source FOLDER.')
-                relative = body_string(data, 'location').strip() or '.'
-                origin = safe_path(SOURCES, relative)
+                if chosen_folder is None:
+                    if not SOURCES.is_dir():
+                        raise RequestError('Mount a local project with ./devrun.sh --source FOLDER.')
+                    relative = body_string(data, 'location').strip() or '.'
+                    origin = safe_path(SOURCES, relative)
+                else:
+                    origin = Path(chosen_folder).resolve()
+                    relative = origin.name
                 if not origin.is_dir():
                     raise RequestError('The mounted project folder was not found.', 404)
                 copy_source(origin, source)
                 metadata = {'name': origin.name if origin != SOURCES else os.environ.get('ZMK_SOURCE_NAME', 'Mounted project'),
                             'kind': kind, 'location': relative}
             elif kind == 'standalone':
-                name = body_string(data, 'name')
-                if not re.fullmatch(r'[A-Za-z0-9][\w.-]{0,95}\.keymap', name, re.ASCII):
+                name = normalize('NFC', body_string(data, 'name'))
+                if not re.fullmatch(r'[^\W_][\w .-]{0,95}\.keymap', name) or len(name.encode('utf-8')) > 255:
                     raise RequestError('Enter a filename such as corne.keymap.')
                 content = source_content(body_string(data, 'source'))
                 issues = check_source(content)
@@ -288,7 +331,18 @@ class Handler(BaseHTTPRequestHandler):
                     old = current['layers'][layer]['keys']
                     check_positions(keys, len(old))
                     _, _, overrides = read_timing(current['source'])
-                    if action == 'bulk-assign-behavior' and data.get('keepTap') is True:
+                    if action == 'bulk-binding' and data.get('keepTap') is True:
+                        ref, *args = binding_parts(binding_value(body_string(data, 'binding')))
+                        if ref != '&mt' or not 1 <= len(args) <= 2:
+                            raise RequestError('Enter &mt with a hold keycode to keep the selected keys’ taps.')
+                        actions = {item['id']: item for item in custom_behaviors(current['source'])}
+                        replacements = {}
+                        for key in keys:
+                            code = tap_keycode(old[key], actions)
+                            if not code:
+                                raise RequestError('Every selected key must have a tap keycode.')
+                            replacements[key] = binding_with_timing(overrides, old[key], f'&mt {args[0]} {code}')
+                    elif action == 'bulk-assign-behavior' and data.get('keepTap') is True:
                         identifier = body_string(data, 'behavior')
                         actions = {item['id']: item for item in custom_behaviors(current['source'])}
                         behavior = actions.get(identifier, {})
@@ -309,11 +363,13 @@ class Handler(BaseHTTPRequestHandler):
                         binding = binding_value(custom_binding(current['source'], body_string(data, 'behavior'),
                                                                data.get('values'), len(current['layers']))
                                                 if action.endswith('assign-behavior') else body_string(data, 'binding'))
-                        issue = binding_problem(binding, len(current['layers']))
+                        issue = binding_problem(binding, None if current.get('conditionalOrder') else len(current['layers']))
                         if issue:
                             positions = ', '.join(str(key + 1) for key in keys)
                             raise RequestError(f'{current["layers"][layer]["label"]}, key(s) {positions}: {issue}')
                         replacements = {key: binding_with_timing(overrides, old[key], binding) for key in keys}
+                    if current.get('conditionalOrder'):
+                        check_conditional_layer_bindings(current['source'], replacements.values())
                     edited = refresh_timing(edit_bindings(current['source'], layer, replacements))
                 elif action == 'layer':
                     edited = add_layer(current['source'], body_string(data, 'name'))
@@ -322,6 +378,8 @@ class Handler(BaseHTTPRequestHandler):
                 elif action == 'sensor-bindings':
                     edited = save_sensors(current['source'], data.get('layer'), data.get('bindings'))
                 elif action in ('save-conditional', 'remove-conditional'):
+                    if current.get('conditionalOrder'):
+                        raise RequestError('Conditional layers can change layer numbers. Edit layer rules in Source.')
                     edited = save_conditional(current['source'], len(current['layers']), data.get('rule'),
                                               data.get('previous'), remove=action == 'remove-conditional')
                 elif action == 'custom-behavior':
@@ -332,6 +390,8 @@ class Handler(BaseHTTPRequestHandler):
                     edited = edit_catalog(bare, data.get('operation'), data.get('behavior'))
                     edited = render_timing(edited, defaults, overrides, definitions(edited))
                 elif action in ('save-combo', 'remove-combo'):
+                    if current.get('conditionalOrder') or any(not layer['keys'] for layer in current['layers']):
+                        raise RequestError('Layer numbers or key positions depend on preprocessing. Edit combos in Source.')
                     spec = data.get('combo')
                     if action == 'save-combo' and data.get('behavior') is not None and isinstance(spec, dict):
                         binding = custom_binding(current['source'], body_string(data, 'behavior'),
@@ -362,11 +422,29 @@ class Handler(BaseHTTPRequestHandler):
             issues = check_source(content)
             if issues:
                 raise InvalidSource(issues)
+            if action == 'format-source' and data.get('preview') is True:
+                return {'source': edited}
             if not create and action in ('binding', 'assign-behavior', 'bulk-binding', 'bulk-assign-behavior', 'layer'):
-                if (problem := describe(edited).get('visualError')):
+                visual = describe(edited)
+                if problem := visual.get('visualError'):
                     raise RequestError(problem)
+                if action != 'layer':
+                    updated = visual['layers'][layer]
+                    if updated.get('visualError') or len(updated['keys']) != len(old) or any(
+                            key in updated.get('protectedKeys', {}) for key in keys):
+                        raise RequestError('The replacement would make these key positions ambiguous. Edit it in Source.')
+            if action is None or action in ('binding', 'assign-behavior', 'bulk-binding', 'bulk-assign-behavior', 'edit-layer',
+                                            'save-combo', 'behavior-properties', 'custom-behavior'):
+                count = selected_key_count(project_layouts(source, path, edited)) if action is None else None
+                warnings = keymap_warnings(edited, source, path, count)
+                if action is not None:
+                    previous = set(keymap_warnings(current['source'], source, path))
+                    warnings = [warning for warning in warnings if warning not in previous]
+                if warnings and data.get('acceptWarnings') is not True:
+                    raise ConfirmKeymap(warnings[:15])
             atomic_write(path, content)
-            return {'file': str(path.relative_to(source)), **keymap_data(path, source)}
+            return {'file': str(path.relative_to(source)), **keymap_data(path, source),
+                    'validationWarnings': warnings[:15] if action is None else []}
 
     def start_build(self, folder, data):
         with LOCK:

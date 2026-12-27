@@ -1,3 +1,4 @@
+import { confirmAction } from '/dialogs.mjs';
 import { Component, h } from '/vendor/preact.module.js';
 
 const enums = { flavor: ['hold-preferred', 'balanced', 'tap-preferred', 'tap-unless-interrupted'],
@@ -41,7 +42,7 @@ export class BehaviorCatalog extends Component {
   }
 
   fieldControl(name) {
-    const { fields } = this.state;
+    const { fields, kind } = this.state;
     if (this.props.model.booleans.includes(name)) {
       return h('label', { key: name, class: 'combo-release' },
         h('input', { type: 'checkbox', checked: fields[name] === true, onChange: e => this.field(name, e.target.checked) }), name);
@@ -53,7 +54,8 @@ export class BehaviorCatalog extends Component {
       ...enums[name].map(option => h('option', { key: option, value: option }, option))));
     }
     return h('label', { key: name }, name, h(['bindings', 'text'].includes(name) ? 'textarea' : 'input', { value, rows: 3,
-      placeholder: hints[name], spellcheck: false, onInput: e => this.field(name, e.target.value) }));
+      placeholder: name === 'bindings' && kind === 'hold-tap' ? '<&kp>, <&kp>' : hints[name],
+      spellcheck: false, onInput: e => this.field(name, e.target.value) }));
   }
 
   bindingSequence(kind, value) {
@@ -70,14 +72,16 @@ export class BehaviorCatalog extends Component {
     };
     return h('details', { class: 'behavior-details' }, h('summary', null, 'Edit action sequence'),
       ...list.map((binding, index) => h('div', { class: 'layer-tools-row', key: index },
-        h('label', null, kind === 'tap-dance' ? `${index + 1} tap${index ? 's' : ''}` : `Action ${index + 1}`,
+        h('label', null, kind === 'hold-tap' ? ['Hold behavior', 'Tap behavior'][index] :
+          kind === 'tap-dance' ? `${index + 1} tap${index ? 's' : ''}` : `Action ${index + 1}`,
           h('input', { value: binding, onInput: e => update(list.map((value, i) => i === index ? e.target.value : value)) })),
         h('button', { type: 'button', disabled: index === 0, 'aria-label': `Move action ${index + 1} earlier`,
           onClick: () => swap(index, index - 1) }, '↑'),
         h('button', { type: 'button', disabled: index >= list.length - 1, 'aria-label': `Move action ${index + 1} later`,
           onClick: () => swap(index, index + 1) }, '↓'),
         h('button', { type: 'button', 'aria-label': `Remove action ${index + 1}`, onClick: () => update(list.filter((_, i) => i !== index)) }, 'Remove'))),
-      h('button', { type: 'button', onClick: () => update([...list, '&kp A']) }, 'Add action'));
+      h('button', { type: 'button', disabled: kind === 'hold-tap' && list.length >= 2,
+        onClick: () => update([...list, kind === 'hold-tap' ? '&kp' : '&kp A']) }, 'Add action'));
   }
 
   render({ model, busy, onSave, renderPositions }, { kind, name, id, fields, operation, text }) {
@@ -127,7 +131,7 @@ export class BehaviorCatalog extends Component {
             onClick: () => this.appendBinding(`&macro_tap ${textMacro.join(' ')}`) }, 'Append text'))),
       h('div', { class: 'actions' }, h('button', { class: 'primary', disabled: busy }, 'Save definition'),
         operation === 'update' && h('button', { type: 'button', disabled: busy, onClick: async () => {
-          if (window.confirm(`Delete ${name}?`) && await onSave({ action: 'behavior-properties', operation: 'remove', behavior: { id } })) this.open(null);
+          if (await confirmAction(`Delete ${name}?`) && await onSave({ action: 'behavior-properties', operation: 'remove', behavior: { id } })) this.open(null);
         } }, 'Delete definition')))));
   }
 }

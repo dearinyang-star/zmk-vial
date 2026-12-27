@@ -9,7 +9,7 @@ import signal
 import subprocess
 
 from projects import RequestError, config_dir, copy_source, keymap_data, keymap_path, read_json, target, write_json
-from source_tools import binding_issues
+from source_tools import binding_issues, keymap_warnings, selected_key_count
 
 
 def is_reset_target(row):
@@ -98,12 +98,11 @@ class Builds:
             raise RequestError('Build up to 16 targets at a time.')
         if relative and any(not is_reset_target(row) for row in rows):
             model = keymap_data(keymap_path(source, relative), source)
-            counts = {len(layout['keys']) for layout in model['physicalLayouts']
-                      if layout['selected'] and not layout['id'].startswith('project-json-')}
-            issues = binding_issues(model['layers'], next(iter(counts)) if len(counts) == 1 else None)
+            issues = binding_issues(model['layers'], selected_key_count(model['physicalLayouts']),
+                                    conditional_order=model.get('conditionalOrder', False))
             if issues:
                 raise RequestError(issues[0])
-            different_counts = len({len(layer['keys']) for layer in model['layers']}) > 1
+            different_counts = len({len(layer['keys']) for layer in model['layers'] if not layer.get('visualError')}) > 1
             for row in rows:
                 if not is_reset_target(row):
                     row['requiredFeatures'] = model['requiredFeatures']
@@ -176,7 +175,12 @@ class Builds:
                                           job['keymap'], row, log, west_env)
                         row['state'] = 'succeeded'
                     except (OSError, ValueError, subprocess.SubprocessError) as error:
-                        row.update(state='failed', message=str(error))
+                        row.update(state='failed', message=row.get('diagnostic') or str(error))
+                        if job['keymap'] and not is_reset_target(row):
+                            path = keymap_path(source, job['keymap'])
+                            hints = keymap_warnings(path.read_text(encoding='utf-8'), source, path)
+                            if hints:
+                                row.setdefault('warnings', []).extend(hints[:5])
                     save()
                 count = sum(row['state'] == 'succeeded' for row in job['targets'])
                 job['state'] = 'succeeded' if count == len(job['targets']) else 'partial' if count else 'failed'
@@ -205,7 +209,19 @@ class Builds:
         if relative and not is_reset_target(row):
             args.append(f'-DKEYMAP_FILE={source / relative}')
         args.extend(cmake_args(row))
-        command(args, workspace, log, 1800, {**west_env, 'ZEPHYR_BASE': str(zephyr)})
+        start = log.tell()
+        try:
+            command(args, workspace, log, 1800, {**west_env, 'ZEPHYR_BASE': str(zephyr)})
+        except RequestError:
+            with (folder / 'build.log').open('rb') as output:
+                output.seek(start)
+                for line in output:
+                    message = line.decode('utf-8', errors='replace').strip()
+                    lower = message.lower()
+                    if 'devicetree error:' in lower or 'fatal error:' in lower or ': error:' in lower:
+                        row['diagnostic'] = message[:350]
+                        break
+            raise
         features = row.get('requiredFeatures', [])
         config_file = build_dir / 'zephyr' / '.config'
         if features and config_file.is_file():

@@ -2,6 +2,28 @@
 
 Docker에서 ZMK 스플릿 키보드용 키맵을 편집하고 좌우 펌웨어를 빌드합니다.
 
+## macOS 앱
+
+`macos` 브랜치에는 기존 편집 화면을 담은 Rust/Tauri 앱이 있습니다. **편집·검사는 Docker 없이 작동**하며, 펌웨어는 **Build**에서 별도 Linux 컨테이너로 생성합니다.
+
+Apple Silicon Mac에서 Xcode Command Line Tools, Rust, Python 3.12, Node.js를 준비합니다. 앱을 빌드하고 Finder에서 열려면 저장소에서 다음을 실행합니다.
+
+```sh
+./scripts/prepare-desktop.sh
+npx --yes @tauri-apps/cli@2.13.1 build --debug --bundles app
+open "src-tauri/target/debug/bundle/macos/ZMK Keymap Builder.app"
+```
+
+**Local folder**에서 ZMK 프로젝트를 가져오거나 **Open local keymap**으로 단독 파일을 엽니다. 앱은 프로젝트 사본을 `~/Library/Application Support/app.zmk-keymap-builder.desktop`에 보관합니다. Source와 Build의 저장 버튼은 macOS 파일 대화상자를 사용합니다.
+
+펌웨어를 빌드하려면 Docker를 실행하고, macOS 앱에서 ZMK 매니페스트가 있는 프로젝트의 **Build**를 엽니다. 이미지가 필요하면 **Prepare build environment**를 한 번 누릅니다. Docker가 준비됐다는 안내가 표시되면 **Build firmware**를 누릅니다. 빌드 컨테이너에는 해당 작업의 사본과 별도 Docker 캐시 볼륨만 연결됩니다. 저장소에서 작업 이미지를 직접 만들려면 다음 명령을 사용할 수 있습니다.
+
+```sh
+./scripts/prepare-desktop-runner.sh
+```
+
+위 명령으로 생성한 앱은 개발용 번들입니다. Apple 배포용 서명·공증, Windows·Linux 번들, 기기 플래시는 별도로 검증합니다. 구조와 검증 기준은 [macOS 앱 설계](docs/macos-design.md)에 있습니다.
+
 ## Docker로 실행
 
 Docker Desktop 또는 Docker Engine을 실행한 뒤, 저장소 폴더의 Bash에서 아래 명령을 실행합니다. 스크립트가 이미지를 빌드하고 컨테이너를 시작합니다.
@@ -80,7 +102,7 @@ docker logs vial-web
 - **Keymap → Quick assign**을 켜면 키를 선택한 뒤 타이핑하거나 팔레트에서 골라 다음 키까지 연속으로 지정할 수 있습니다. **Compose a ZMK binding**에서는 보조키, Bluetooth, 조명, 마우스 명령을 고를 수 있습니다. 프로젝트에 있는 `keys_<locale>.h`를 키맵에 포함하면 해당 키코드가 팔레트에 나타납니다.
 - **Keymap**에서 같은 레이어의 키를 ⌘ 또는 Ctrl을 누른 채 클릭해 선택에 추가하거나 해제합니다. **Apply binding to selection**으로 선택한 키에 한 번에 지정합니다. Hold-Tap이나 Auto Shift를 지정할 때 **Keep each key’s tap keycode**를 켜면 각 키의 기존 탭 키코드를 유지합니다. Hold-Tap 계열 키만 골랐다면 **Selected key properties**에서 입력한 타이밍 옵션만 일괄 적용하거나 선택한 키의 개별 옵션을 기본값으로 돌릴 수 있습니다.
 - **Import layout JSON**에 QMK `info.json` 또는 키 배열 JSON을 불러옵니다. **Source → Format bindings**는 물리 레이아웃이나 행당 키 개수에 따라 정렬합니다. **Manage binding includes**에서 알려진 명령 헤더를 정리하며, 직접 작성한 헤더 행은 보존합니다. 소스 검사 결과에는 문법 진단과 기본 구조 경고가 표시됩니다.
-- 바인딩 매크로를 한 키로 해석할 수 있으면 주변 키 편집 시 호출을 그대로 보존합니다. 여러 키로 펼쳐지거나 위치를 확정할 수 없는 전처리 표현은 **Source**에서 편집합니다.
+- 여러 키로 펼쳐지는 매크로나 분기마다 키 개수가 같은 조건문은 해당 위치에 **Source**를 표시합니다. 이 키를 누르면 관련 소스로 이동하며, 같은 레이어의 나머지 키는 화면에서 편집할 수 있습니다. 키 위치가 달라지는 레이어는 **Source**에서 편집합니다. `#if`로 레이어가 추가되거나 빠질 수 있으면 화면은 소스 순서로 표시되며, 레이어 이동과 숫자 기반 규칙은 **Source**에서 조정합니다.
 
 펌웨어 결과는 대상이 생성한 UF2, HEX, BIN 중 사용 가능한 형식으로 제공합니다. 물리 키보드에는 내려받은 펌웨어를 별도로 플래싱합니다.
 
@@ -92,6 +114,8 @@ docker logs vial-web
 python3 -m pip install -r server/requirements-syntax.txt ruamel.yaml==0.18.15
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=server python3 -m unittest discover -s tests -v
 node --test tests/layouts.test.mjs
+node --test tests/desktop-transport.test.mjs
+cargo test --manifest-path src-tauri/Cargo.toml --tests
 bash -n devrun.sh
 ```
 

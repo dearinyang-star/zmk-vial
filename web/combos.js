@@ -1,3 +1,4 @@
+import { confirmAction } from '/dialogs.mjs';
 import { Component, h } from '/vendor/preact.module.js';
 import { BehaviorAssignment, KeyPicker, assignmentIncomplete, behaviorTitle, initialAssignment } from '/custom-behaviors.js';
 import { BindingTools } from '/binding-tools.js';
@@ -19,13 +20,13 @@ export class ComboEditor extends Component {
       assignment: null });
   }
 
-  choose(item) {
+  async choose(item) {
     const { previous, draft, assignment } = this.state;
     if (item?.name === previous) return;
     const saved = this.props.model.items.find(combo => combo.name === previous) || emptyCombo();
     const pending = assignment || Object.keys(emptyCombo()).some(field =>
       JSON.stringify(draft[field]) !== JSON.stringify(saved[field]));
-    if (!pending || window.confirm('Discard the unsaved combo changes?')) this.open(item);
+    if (!pending || await confirmAction('Discard the unsaved combo changes?')) this.open(item);
   }
 
   async submit(event) {
@@ -54,7 +55,7 @@ export class ComboEditor extends Component {
 
   async remove() {
     const { previous } = this.state;
-    if (!window.confirm(`Delete ${previous}?`)) return;
+    if (!await confirmAction(`Delete ${previous}?`)) return;
     if (await this.props.onSave({ action: 'remove-combo', previous })) this.open(null);
   }
 
@@ -81,7 +82,7 @@ export class ComboEditor extends Component {
           h(BindingTools, { groups, layers, busy, onPick: binding => this.update('binding', binding) })));
   }
 
-  render({ visible, model, layers, actions, busy, renderKeyboard }, { previous, draft, previewLayer, assignment }) {
+  render({ visible, model, layers, actions, busy, renderKeyboard, error }, { previous, draft, previewLayer, assignment }) {
     if (!visible) return null;
     if (model.error) return h('p', { class: 'hint' }, model.error);
     if (!layers.length) return h('p', { class: 'hint' }, 'Open a keymap with visual layers to edit its combos.');
@@ -131,6 +132,7 @@ export class ComboEditor extends Component {
                 h('button', {type: 'button', 'aria-pressed': !draft.layers.length, onClick: () => this.update('layers', [])}, 'All layers'),
                 ...layers.map(({label}, index) => h('button', {type: 'button', key: index, 'aria-pressed': draft.layers.includes(index),
                   onClick: () => this.update('layers', toggle(draft.layers, index))}, label))))),
+          error && h('p', { class: 'field-error', role: 'alert' }, error),
           h('div', {class: 'combo-actions'},
             h('button', {class: 'primary', disabled: busy || unavailable || incomplete || draft.positions.length < 2
               || !draft.name.trim() || !!nameError || (!action && !draft.binding.trim())}, 'Save combo'),

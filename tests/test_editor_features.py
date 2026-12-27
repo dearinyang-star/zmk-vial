@@ -39,16 +39,19 @@ class EditorFeatureTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unresolved key macro'):
             edit(unknown, 0, 0, '&kp X')
         multi = SOURCE.replace('#define ONE_KEY &kp Z', '#define ONE_KEY &kp Z &kp B')
+        self.assertEqual(describe(multi)['layers'][0]['keys'], ['&kp Q', 'ONE_KEY', 'ONE_KEY', '&mo NAV'])
+        self.assertEqual(edit(multi, 0, 3, '&kp X'), multi.replace('&kp Q ONE_KEY &mo NAV', '&kp Q ONE_KEY &kp X'))
         with self.assertRaisesRegex(ValueError, 'multiple keys'):
-            edit(multi, 0, 0, '&kp X')
+            edit(multi, 0, 2, '&kp X')
 
     def test_layer_reference_updates_and_conditional_safety(self):
         conditional = save_conditional(SOURCE, 3, {'name': 'both', 'inputs': [1], 'target': 2})
         moved = edit_layer(conditional, 2, 'move', 1)
         self.assertEqual([item['name'] for item in describe(moved)['layers']], ['base', 'ext', 'nav'])
-        self.assertIn('&kp Q ONE_KEY &mo 2', moved)
+        self.assertIn('#define NAV 2', moved)
+        self.assertIn('&kp Q ONE_KEY &mo NAV', moved)
         self.assertIn('layers = <2 1>; bindings = <&mo 1>;', moved)
-        self.assertIn('bindings = <&mo 2>; };', moved)
+        self.assertIn('bindings = <&mo NAV>; };', moved)
         self.assertEqual(conditional_model(moved)[0]['target'], 1)
         self.assertEqual(conditional_model(moved)[0]['inputs'], [2])
         self.assertEqual(check_source(moved.encode()), [])
