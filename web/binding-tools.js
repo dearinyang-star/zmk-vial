@@ -5,8 +5,25 @@ import { hidKeycodes } from '/zmk-keycodes.js';
 export const hidGroups = Object.fromEntries(Object.entries(hidKeycodes).map(([name, records]) =>
   [name, records.map(([code]) => code)]));
 const descriptions = Object.fromEntries(Object.values(hidKeycodes).flat());
-export const matchesKeycode = (code, query) => [code, keyName(code), descriptions[code] || '']
-  .some(value => value.toLowerCase().includes(query.toLowerCase()));
+const keyAliases = {
+  LANG1: '한영 한/영 한글 hangul hangeul korean',
+  LANG2: '한자 hanja',
+  C_VOL_UP: 'volume up raise volume', C_VOL_DN: 'volume down lower volume',
+  C_MUTE: 'mute sound',
+};
+const matches = (value, query) => query.toLowerCase().trim().split(/\s+/)
+  .every(part => value.toLowerCase().includes(part));
+export const matchesKeycode = (code, query) =>
+  matches([code, keyName(code), descriptions[code], keyAliases[code]].join(' '), query);
+export const behaviorOptions = {
+  '&trans': 'Transparent · use the binding on a lower layer', '&none': 'No action',
+  '&mo 1': 'Momentary layer · active while held', '&tog 1': 'Toggle layer · switch on or off',
+  '&lt 1 SPACE': 'Layer-Tap · hold for layer, tap for Space', '&mt LSHFT A': 'Mod-Tap · hold Shift, tap A',
+  '&bt BT_SEL 0': 'Bluetooth · select profile 0', '&bt BT_CLR': 'Bluetooth · clear current pairing',
+  '&out OUT_USB': 'Output · switch to USB', '&out OUT_BLE': 'Output · switch to Bluetooth',
+  '&bootloader': 'Bootloader · enter firmware flashing mode', '&sys_reset': 'System reset · restart keyboard',
+};
+export const matchesBehavior = (binding, query) => matches(`${binding} ${behaviorOptions[binding]}`, query);
 
 const commandGroups = {
   bt: ['Bluetooth', 'BT_SEL BT_CLR BT_CLR_ALL BT_NXT BT_PRV BT_DISC'],
@@ -34,14 +51,15 @@ export class BindingTools extends Component {
     super(props);
     const [ref, first, second] = (props.savedBinding || '').split(' ');
     const savedKind = ref.slice(1);
-    const kind = keyActions.includes(savedKind) || layerActions.includes(savedKind) ? savedKind : 'kp';
+    const supported = keyActions.includes(savedKind) || layerActions.includes(savedKind);
+    const kind = supported && (props.allowLayerActions !== false || !layerActions.includes(savedKind)) ? savedKind : 'kp';
     const layered = layerActions.includes(kind);
     const key = ['mt', 'lt'].includes(kind) ? second : keyActions.includes(savedKind) ? first : '';
     this.state = { kind, key: key || '', layer: layered && /^\d+$/.test(first) ? first : '0',
       modifiers: [], hold: kind === 'mt' ? first || 'LSHFT' : 'LSHFT', command: '', number: '0', color: '#ff0000' };
   }
 
-  render({ groups, layers, busy, onPick }, { kind, key, layer, modifiers, hold, command, number, color }) {
+  render({ groups, layers, busy, onPick, allowLayerActions = true }, { kind, key, layer, modifiers, hold, command, number, color }) {
     const [label, options] = commandGroups[kind];
     const commands = options ? options.split(' ') : [];
     const needsNumber = ['BT_SEL', 'BT_DISC', 'BL_SET'].includes(command);
@@ -52,7 +70,8 @@ export class BindingTools extends Component {
     return h('details', { class: 'behavior-details' }, h('summary', null, 'Compose a ZMK binding'),
       h('div', { class: 'layer-tools-grid' }, h('label', null, 'Behavior', h('select', { 'aria-label': 'Compose behavior', value: kind, disabled: busy,
         onChange: e => this.setState({kind: e.target.value, command: commandGroups[e.target.value][1].split(' ')[0], number: '0'}) },
-      ...Object.entries(commandGroups).map(([key, [name]]) => h('option', { key, value: key }, name)))),
+      ...Object.entries(commandGroups).filter(([key]) => allowLayerActions || !layerActions.includes(key))
+        .map(([key, [name]]) => h('option', { key, value: key }, name)))),
       layerActions.includes(kind) && h('label', null, 'Target layer', h('select', { value: layer, disabled: busy,
         onChange: e => this.setState({layer:e.target.value}) }, ...layers.map((item, index) => h('option', { key:index, value:index }, item.label)))),
       kind === 'mt' && h('div', null,

@@ -5,7 +5,7 @@ import re
 from combos import insert_before_close, properties
 from behavior_schema import MACRO_CONTROLS
 from custom_behaviors import child_text, devicetree_nodes
-from keymap import BINDING, bindings, parse, tokens
+from keymap import BINDING, binding_parts, bindings, parse, tokens
 from timing import definitions, refresh_timing
 
 LAYER_ACTIONS = {'&mo': (0,), '&to': (0,), '&tog': (0,), '&sl': (0,), '&lt': (0,)}
@@ -75,18 +75,50 @@ def layer_actions(source):
             return actions, forwarded
 
 
+def check_conditional_layer_bindings(source, bindings_to_check):
+    actions, _ = layer_actions(source)
+    for binding in bindings_to_check:
+        parts = binding_parts(binding)
+        if parts and any(offset + 1 < len(parts) and re.match(r'^-?[0-9]', parts[offset + 1])
+                         for offset in actions.get(parts[0], ())):
+            raise ValueError('Conditional layers can change layer numbers. Use a named layer or edit this binding in Source.')
+
+
 def layer_references(source, mapping):
     replacements = []
     actions, forwarded = layer_actions(source)
     constants = {}
+    ambiguous = set()
+    used = {}
     items = tokens(source)
     for item in items:
-        directive = re.fullmatch(r'#[ \t]*define\s+(\w+)\s+(0|[1-9][0-9]*)\s*', item[0])
-        if directive:
-            constants[directive[1]] = int(directive[2])
-        elif item.group('directive') and re.match(r'#[ \t]*define\b', item[0]) and any(
-                part[0] in actions for part in tokens(item[0].split('define', 1)[1])):
-            raise ValueError('A preprocessor macro defines a layer binding. Change its references in Source.')
+        definition = re.match(r'#[ \t]*(define|undef)[ \t]+(\w+)\b', item[0]) if item.group('directive') else None
+        directive = re.match(r'#[ \t]*define[ \t]+(\w+)[ \t]+(0|[1-9][0-9]*)(?=[ \t]*(?://|/\*|$))', item[0])
+        if definition:
+            name = definition[2]
+            if name in constants or not directive:
+                ambiguous.add(name)
+            if directive:
+                constants[name] = (int(directive[2]), item.start() + directive.start(2), item.start() + directive.end(2))
+            if not directive and any(part[0] in actions for part in tokens(item[0][definition.end():])):
+                raise ValueError('A preprocessor macro defines a layer binding. Change its references in Source.')
+
+    def resolve(text, start, end, direct):
+        if DECIMAL.fullmatch(text):
+            old = int(text)
+        elif text in constants and text not in ambiguous:
+            old = constants[text][0]
+        else:
+            raise ValueError(f'Layer reference {text} cannot be resolved. Check Source before changing layer order.')
+        if old not in mapping:
+            raise ValueError(f'Layer reference {text} points outside the keymap.')
+        new = mapping[old]
+        if new is None and not direct:
+            raise ValueError('This layer is used by a combo or conditional layer. Change that rule before deleting it.')
+        if text in constants and new is not None:
+            used.setdefault(text, set()).add((start, end))
+        elif old != new:
+            replacements.append((start, end, str(new if new is not None else 0)))
     for index, item in enumerate(items):
         offsets = actions.get(item[0], ())
         if not offsets or index + 1 == len(items) or items[index + 1][0] in ('{', ',', '>', '&macro_param_1to1'):
@@ -100,12 +132,7 @@ def layer_references(source, mapping):
             if arg[0] in ('>', ',', '&mo', '&tog') or arg[0].startswith('&'):
                 # Definitions like bindings = <&mo>, <&kp> supply no argument here.
                 continue
-            old = int(arg[0]) if DECIMAL.fullmatch(arg[0]) else constants.get(arg[0])
-            if old not in mapping:
-                raise ValueError('A layer reference cannot be resolved. Check Source before changing layer order.')
-            new = mapping[old]
-            if old != new:
-                replacements.append((arg.start(), arg.end(), str(new if new is not None else 0)))
+            resolve(arg[0], arg.start(), arg.end(), direct=True)
     raw = source.encode()
     for node in devicetree_nodes(source):
         for field, prop in properties(node).items():
@@ -118,20 +145,35 @@ def layer_references(source, mapping):
             parts = [part for part in value.named_children if part.type != 'comment']
             if value.type != 'integer_cells' or not parts:
                 raise ValueError('A layer list is defined by an expression. Check Source.')
-            resolved = []
             for part in parts:
                 text = part.text.decode()
-                old = int(text) if DECIMAL.fullmatch(text) else constants.get(text)
-                if old not in mapping:
-                    raise ValueError('A layer list includes an unresolved layer. Check Source.')
-                resolved.append((part, old, mapping[old]))
-            if any(new is None for _, _, new in resolved):
-                raise ValueError('This layer is used by a combo or conditional layer. Change that rule before deleting it.')
-            for part, old, new in resolved:
-                if old != new:
-                    start = len(raw[:part.start_byte].decode())
-                    replacements.append((start, start + len(part.text.decode()), str(new)))
+                start = len(raw[:part.start_byte].decode())
+                resolve(text, start, start + len(text), direct=False)
+    for name, references in used.items():
+        old, start, end = constants[name]
+        if mapping[old] == old:
+            continue
+        others = [(item.start(), item.end()) for item in items if item[0] == name]
+        indirect = any(re.search(r'\b' + re.escape(name) + r'\b', re.sub(r'//[^\r\n]*|/\*[\s\S]*?\*/', '', item[0]))
+                       for item in items if item.group('directive') and not item.start() <= start < item.end())
+        if indirect or any(span not in references for span in others):
+            raise ValueError(f'{name} is also used outside a layer reference. Update it in Source before moving layers.')
+        replacements.append((start, end, str(mapping[old])))
     return apply_replacements(source, set(replacements))
+
+
+def leading_layer_comments(source, node):
+    start = node['start']
+    line = source.rfind('\n', 0, start) + 1
+    if source[line:start].strip():
+        return start
+    pattern = re.compile(r'(?m)^[ \t]*(?://[^\r\n]*|/\*[\s\S]*?\*/)[ \t]*\r?\n')
+    while line:
+        match = next((comment for comment in reversed(list(pattern.finditer(source, 0, line))) if comment.end() == line), None)
+        if match is None:
+            break
+        line = match.start()
+    return line
 
 
 def edit_layer(source, index, operation, value=None):
@@ -140,10 +182,14 @@ def edit_layer(source, index, operation, value=None):
         raise ValueError('Choose a layer.')
     layer = layers[index]
     node = layer['node']
+    if layer.get('conditional'):
+        raise ValueError('This layer is conditional. Edit it in Source.')
     if operation == 'name':
         if not isinstance(value, str) or not 1 <= len(value.strip()) <= 48 or not value.isprintable():
             raise ValueError('Enter a layer display name of 1 to 48 characters.')
         name = json.dumps(value.strip(), ensure_ascii=False)
+        if any('display-name' in node[field] for field in ('conditionalProperties', 'conditionalValues')):
+            raise ValueError('This layer has a conditional display name. Edit it in Source.')
         prop = node['properties'].get('display-name')
         if prop:
             return apply_replacements(source, [(prop[0].start(), prop[-1].end(), name)])
@@ -169,6 +215,8 @@ def edit_layer(source, index, operation, value=None):
         newline = '\r\n' if '\r\n' in source else '\n'
         return source[:close] + newline + f'        {candidate} {duplicate}' + newline + source[close:]
     if operation in ('delete', 'move'):
+        if any(entry.get('conditional') for entry in layers):
+            raise ValueError('Conditional layers can change layer numbers. Reorder or delete layers in Source.')
         order = list(range(len(layers)))
         if operation == 'delete':
             if index == 0:
@@ -189,10 +237,12 @@ def edit_layer(source, index, operation, value=None):
         source = layer_references(source, mapping)
         _, layers = parse(source)
         nodes = [item['node'] for item in layers]
-        replacements = [(slot['start'], slot['end'], source[nodes[original]['start']:nodes[original]['end']])
-                        for slot, original in zip(nodes, order)]
+        spans = [(leading_layer_comments(source, node), node['end']) for node in nodes]
+        replacements = [(a, b, source[spans[original][0]:spans[original][1]]) for (a, b), original in zip(spans, order)]
         return refresh_timing(apply_replacements(source, replacements))
     if operation == 'fill':
+        if layer.get('error'):
+            raise ValueError('This layer’s key positions cannot be determined. Edit its bindings in Source.')
         pairs = {'transparent-to-none': ('&trans', '&none'), 'none-to-transparent': ('&none', '&trans'),
                  'empty-to-transparent': ('&kp', '&trans'), 'empty-to-none': ('&kp', '&none'),
                  'clear': (None, '&trans')}
@@ -205,8 +255,10 @@ def edit_layer(source, index, operation, value=None):
             old, new = pairs[mode]
         else:
             raise ValueError('Choose a layer conversion.')
-        return refresh_timing(apply_replacements(source, [(a, b, new) for a, b in layer['spans']
-                                                          if old is None or source[a:b] == old]))
+        if any(entry.get('conditional') for entry in layers):
+            check_conditional_layer_bindings(source, [new])
+        return refresh_timing(apply_replacements(source, [(a, b, new) for index, (a, b) in enumerate(layer['spans'])
+                                                          if index not in layer['locked'] and (old is None or source[a:b] == old)]))
     raise ValueError('Choose a layer operation.')
 
 
@@ -300,6 +352,10 @@ def save_sensors(source, index, bindings):
             not isinstance(binding, str) or not BINDING.fullmatch(binding) for binding in bindings):
         raise ValueError('Enter one ZMK sensor binding for each encoder.')
     node = layers[index]['node']
+    if node['branch'] or any('sensor-bindings' in node[field] for field in ('conditionalProperties', 'conditionalValues')):
+        raise ValueError('This layer has conditional encoder bindings. Edit them in Source.')
+    if any(layer.get('conditional') for layer in layers):
+        check_conditional_layer_bindings(source, bindings)
     prop = node['properties'].get('sensor-bindings')
     if prop:
         if not describe_sensors(source, index):
@@ -317,7 +373,10 @@ def save_sensors(source, index, bindings):
 
 def describe_sensors(source, index):
     _, layers = parse(source)
-    items = layers[index]['node']['properties'].get('sensor-bindings')
+    node = layers[index]['node']
+    if node['branch'] or any('sensor-bindings' in node[field] for field in ('conditionalProperties', 'conditionalValues')):
+        return None
+    items = node['properties'].get('sensor-bindings')
     if not items:
         return []
     try:

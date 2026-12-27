@@ -103,6 +103,33 @@ def config_dir(source):
     return source / 'config' if (source / 'config').is_dir() else source
 
 
+def feature_config_names(targets):
+    names = {'default.conf'}
+    for row in targets:
+        names.update(f'{shield}.conf' for shield in row['shield'].split() if shield != 'settings_reset')
+        board = row['board'].split('/')[0].split('@')[0]
+        if board != 'settings_reset':
+            names.add(f'{board}.conf')
+    return sorted(names)
+
+
+def enable_config_options(source, name, options):
+    config = config_dir(source)
+    path = safe_path(source, str((config / name).relative_to(source)))
+    if path.parent != config.resolve() or path.suffix != '.conf':
+        raise RequestError('Choose a project .conf file.')
+    text = path.read_bytes().decode('utf-8') if path.is_file() else ''
+    newline = '\r\n' if '\r\n' in text else '\n'
+    for option in options:
+        assignment = re.compile(rf'(?m)^[ \t]*(?:{re.escape(option)}[ \t]*=[^\r\n]*|#[ \t]*{re.escape(option)} is not set)[ \t]*(?=\r?$)')
+        if matches := list(assignment.finditer(text)):
+            last = matches[-1]
+            text = text[:last.start()] + f'{option}=y' + text[last.end():]
+        else:
+            text += (newline if text and not text.endswith('\n') else '') + f'{option}=y' + newline
+    atomic_write(path, text.encode('utf-8'))
+
+
 def matrix_file(source):
     return next((source / name for name in ('build.yaml', 'build.yml') if (source / name).is_file()), None)
 
@@ -146,10 +173,15 @@ def matrix_targets(matrix):
 
 
 def add_reset_target(source, board):
-    row = {'board': board, 'shield': 'settings_reset'}
+    return add_matrix_target(source, {'board': board, 'shield': 'settings_reset'}, 'settings-reset')
+
+
+def add_matrix_target(source, row, kind='manual-target'):
     original = matrix_rows(source)
-    reset = target(row, len(original))
-    existing = next((item for item in original if item['board'] == board and item['shield'] == 'settings_reset'), None)
+    added = target(row, len(original))
+    existing = next((item for item in original
+                     if (kind == 'settings-reset' and item['board'] == added['board'] and item['shield'] == 'settings_reset')
+                     or {**item, 'id': added['id']} == added), None)
     if existing:
         return existing, False
 
@@ -168,24 +200,23 @@ def add_reset_target(source, board):
         if matrix is None:
             matrix = {}
         matrix.setdefault('include', []).append(row)
-        expected = [*original, reset]
+        expected = [*original, added]
         if matrix_targets(matrix) != expected:
             # Without a shield axis, GitHub Actions can merge the new entry
-            # into an existing board-only job. Give the reset job its own kind.
+            # into an existing board-only job. Give the added target its own kind.
             kinds = matrix.setdefault(FIRMWARE_KIND_AXIS, ['normal'])
-            reset_kind = 'settings-reset'
-            while reset_kind in kinds:
-                reset_kind += '-only'
-            row[FIRMWARE_KIND_AXIS] = reset_kind
+            while kind in kinds:
+                kind += '-only'
+            row[FIRMWARE_KIND_AXIS] = kind
         output = io.StringIO()
         editor.dump(matrix, output)
         content = preamble + (editor.line_break if preamble and not preamble.endswith('\n') else '') + output.getvalue()
         if matrix_targets(yaml.safe_load(content)) != expected:
-            raise RequestError('The reset target would change existing build targets.')
+            raise RequestError('Adding this target would change existing build targets.')
     except (RoundTripError, yaml.YAMLError) as error:
         raise RequestError(f'Unable to update {path.name}: {error}') from error
     atomic_write(path, content.encode('utf-8'))
-    return reset, True
+    return added, True
 
 
 def remove_reset_target(source, target_id, board):
@@ -281,7 +312,12 @@ def keymap_data(path, project_root=None):
     if project_root is not None:
         result['physicalLayouts'] = project_layouts(project_root, path, source)
         result['localeKeys'] = locale_keys(project_root, path, source)
-        result['combos'] = combo_model(source, result['layers'])
+        if result.get('conditionalOrder'):
+            result['combos'] = {'items': [], 'error': 'Conditional layers can change layer numbers. Edit combos in Source.'}
+        elif any(not layer['keys'] for layer in result['layers']):
+            result['combos'] = {'items': [], 'error': 'Some key positions cannot be determined. Edit combos in Source.'}
+        else:
+            result['combos'] = combo_model(source, result['layers'])
         result['conditionalLayers'] = conditional_model(source)
         for index, layer in enumerate(result['layers']):
             layer['sensors'] = describe_sensors(source, index)
@@ -304,7 +340,8 @@ def project_data(folder):
     build_file = matrix_file(source)
     return {'id': folder.name, **read_json(folder / 'project.json'), 'targets': targets, 'keymaps': names,
             'buildFile': build_file.name if build_file else None,
-            'keyboards': keyboards, 'hasManifest': (config_dir(source) / 'west.yml').is_file()}
+            'keyboards': keyboards, 'featureConfigs': feature_config_names(targets),
+            'hasManifest': (config_dir(source) / 'west.yml').is_file()}
 
 
 def mounted_build_projects(root, root_name, workspace_mounted=False):

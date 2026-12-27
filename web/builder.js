@@ -6,7 +6,7 @@ import { baseBinding, commonTimingDefaults, TimingProperties } from '/timing.js'
 import { ComboEditor } from '/combos.js';
 import { ConditionalEditor, LayerTools } from '/layers.js';
 import { BehaviorCatalog } from '/behavior-catalog.js';
-import { BindingTools, hidGroups, matchesKeycode } from '/binding-tools.js';
+import { BindingTools, behaviorOptions, hidGroups, matchesBehavior, matchesKeycode } from '/binding-tools.js';
 
 const endpoint = '/api/projects';
 const maxSourceBytes = 1024 * 1024;
@@ -15,6 +15,7 @@ const stripFile = (path = '') => path.split('/').pop().replace(/\.keymap$/, '');
 const busyBuild = (job) => job?.state === 'running' || job?.state === 'queued';
 const targetSide = { left: 'Left half', right: 'Right half' };
 const shortKeys = { LCTRL: 'LCtrl', RCTRL: 'RCtrl', LSHFT: 'LShift', RSHFT: 'RShift',
+  LALT: 'LAlt', RALT: 'RAlt', LGUI: 'LGUI', RGUI: 'RGUI',
   C_VOL_UP: 'Vol+', C_VOL_DN: 'Vol−', C_MUTE: 'Mute', SPACE: 'Space', BSPC: '⌫', RET: '↵',
   COMMA: ',', DOT: '.', SEMI: ';', FSLH: '/' };
 const capKey = (code = '') => shortKeys[code] || keyName(code);
@@ -28,7 +29,7 @@ const keycodes = {
   Media: ['C_VOL_UP', 'C_VOL_DN', 'C_MUTE', 'C_PP', 'C_NEXT', 'C_PREV'],
   ...hidGroups,
 };
-const behaviors = ['&trans', '&none', '&mo 1', '&tog 1', '&lt 1 SPACE', '&mt LSHFT A', '&bt BT_SEL 0', '&bt BT_CLR'];
+const behaviors = Object.keys(behaviorOptions);
 const keyboardRows = { QWERTY: ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'],
   Dvorak: ["',.PYFGCRL", 'AOEUIDHTN', ';QJKXBMWVZ'], Colemak: ['QWFPGJLUY;', 'ARSTDHNEIO', 'ZXCVBKM'],
   'Colemak-DH': ['QWFPBJLUY;', 'ARSTGMNEIO', 'ZXCDVKH'] };
@@ -41,7 +42,7 @@ async function request(path, method = 'GET', body) {
   const result = await response.json();
   if (!response.ok) {
     throw Object.assign(new Error(result.error || `Request failed (${response.status})`),
-      { diagnostics: result.diagnostics });
+      { diagnostics: result.diagnostics, warnings: result.warnings });
   }
   return result;
 }
@@ -56,9 +57,13 @@ function displayBinding(binding, custom, layers) {
     return ref === '&lt' ? [capKey(second), `LT ${first}`] : [layer, `${ref.slice(1).toUpperCase()} ${first}`];
   }
   if (ref === '&bt') return [first === 'BT_SEL' ? second : first?.replace(/^BT_/, ''), 'BT'];
+  if (ref === '&mmv' || ref === '&msc') {
+    const direction = first?.match(/_(UP|DOWN|LEFT|RIGHT)$/)?.[1];
+    return [direction ? capKey(direction) : first, ref === '&mmv' ? 'Mouse' : 'Scroll'];
+  }
   if (ref === '&mt') return [capKey(second), capKey(first)];
-  if (custom?.kind === 'hold-tap' && custom.tap === 'kp') return [capKey(second), custom.name];
-  if (custom?.kind === 'auto-shift') return [capKey(first), custom.name];
+  if (custom?.kind === 'hold-tap' && custom.tap === 'kp') return [capKey(second), custom.hold === 'kp' ? capKey(first) : custom.name];
+  if (custom?.kind === 'auto-shift') return [capKey(second), custom.name];
   return [custom?.name || first || ref, first && !custom ? ref.slice(1).toUpperCase() : ''];
 }
 
@@ -117,9 +122,10 @@ class App extends Component {
     targets: [], manual: [], refresh: false, newFile: false, createName: '', keyCount: 42,
     layoutChoice: 'auto', catalogOpen: false, catalogLayout: 'corne42', resetBoard: null,
     assignment: null, pendingBehavior: null, quickAssign: false, quickLayout: 'QWERTY', importText: '',
-    bulkMode: false, bulkKeys: [], keepTap: false,
+    bulkMode: false, bulkKeys: [], keepTap: false, replaceTap: false, showCombos: false,
   };
   linkedFiles = new Map();
+  undoHistory = new Map();
   quickQueue = [];
   quickRunning = false;
   protectSource = (event) => {
@@ -145,14 +151,14 @@ class App extends Component {
     clearInterval(this.timer);
   }
 
-  async run(action) {
+  async run(action, errorScope = '') {
     if (this.working) return;
     this.working = true;
-    this.setState({ busy: true, error: '' });
+    this.setState({ busy: true, error: '', errorScope: '', notice: '' });
     try {
       return await action();
     } catch (error) {
-      this.setState({ error: error.message });
+      this.setState({ error: error.message, errorScope });
     } finally {
       this.working = false;
       this.setState({ busy: false });
@@ -245,7 +251,8 @@ class App extends Component {
     const rowEnds = physical && layout && model.layers.every(layer => layer.keys.length === count)
       ? layout.keys.flatMap(([x, y], index, all) => index > 0 &&
         (Math.abs(y - all[index - 1][1]) > 0.7 || (x + 0.8 < all[index - 1][0] && y > all[index - 1][1])) ? [index] : []) : [];
-    return this.save({ action: 'format-source', columns, ...(rowEnds.length ? { rowEnds } : {}) });
+    return this.save({ action: 'format-source', preview: true, columns, ...(rowEnds.length ? { rowEnds } : {}) })
+      .then(next => this.setState({ draft: next.source, sourceCheck: null, notice: 'Review the formatted source, then apply to save it.' }));
   }
 
   canLeave() {
@@ -323,7 +330,22 @@ class App extends Component {
 
   async save(fields) {
     const { project, file, model, layer, selectedKey } = this.state;
-    const next = await request(filePath(project, file), 'PUT', { revision: model.revision, ...fields });
+    const location = filePath(project, file);
+    const payload = { revision: model.revision, ...fields };
+    let next;
+    try {
+      next = await request(location, 'PUT', payload);
+    } catch (error) {
+      if (!error.warnings) throw error;
+      if (fields.action === undefined) this.setState({ sourceCheck: { diagnostics: [], warnings: error.warnings } });
+      if (!window.confirm(`${error.warnings.join('\n')}\n\nSave with these warnings?`)) return;
+      next = await request(location, 'PUT', { ...payload, acceptWarnings: true });
+    }
+    if (fields.preview) return next;
+    if (model.revision !== next.revision && fields.action !== 'restore-source') {
+      const history = this.undoHistory.get(location) || [];
+      this.undoHistory.set(location, [...history.slice(-19), { source: model.source, revision: next.revision }]);
+    }
     const nextLayer = fields.action === 'layer' || fields.operation === 'duplicate' ? next.layers.length - 1
       : fields.operation === 'move' ? fields.value : Math.min(layer, next.layers.length - 1);
     const keyEdit = ['binding', 'assign-behavior', 'key-timing'].includes(fields.action);
@@ -336,11 +358,25 @@ class App extends Component {
     this.setState({ model: next, draft: next.source, layer: Math.max(0, nextLayer),
       selectedKey: keyEdit && savedBinding !== undefined ? selectedKey : null,
       bulkKeys: bulkEdit ? this.state.bulkKeys : [], keepTap: timingEdit ? this.state.keepTap : false,
+      replaceTap: false,
       binding: timingEdit ? this.state.binding : nextBinding,
       assignment: savedAction ? initialAssignment(savedAction, nextBinding, next.layers.length)
         : keyEdit || timingEdit ? this.state.assignment : null, pendingBehavior: null,
       notice: bulkEdit ? `Saved changes to ${fields.keys.length} selected keys.` : 'Keymap saved.' });
     return next;
+  }
+
+  async undoSource() {
+    const { project, file, model } = this.state;
+    const location = filePath(project, file);
+    const history = this.undoHistory.get(location);
+    const last = history?.at(-1);
+    if (!last || !this.canLeave()) return;
+    if (last.revision !== model.revision) throw new Error('The keymap changed since your last edit. Reload the current file before editing.');
+    const next = await this.save({ action: 'restore-source', source: last.source });
+    history.pop();
+    if (history.length && history.at(-1).revision !== next.revision) this.undoHistory.delete(location);
+    this.setState({ notice: 'Last keymap change undone.', sourceCheck: null, quickAssign: false });
   }
 
   selectKey(index, binding) {
@@ -350,6 +386,7 @@ class App extends Component {
     const id = pendingBehavior || binding.split(' ')[0].slice(1);
     const action = model.customBehaviors?.find((item) => item.id === id);
     this.setState({ selectedKey: index, binding, notice: '', pendingBehavior: null,
+      ...(this.state.errorScope === 'binding' ? { error: '', errorScope: '' } : {}),
       bulkMode: false, bulkKeys: [], keepTap: false,
       assignment: initialAssignment(action, binding, model.layers.length) });
   }
@@ -362,7 +399,7 @@ class App extends Component {
       if (bulkMode) return { bulkKeys: next };
       const action = model.customBehaviors?.find(({ id }) => id === pendingBehavior);
       return { bulkMode: true, bulkKeys: next, selectedKey: null, quickAssign: false,
-        binding: '', keepTap: false, pendingBehavior: null,
+        binding: '', keepTap: false, replaceTap: false, pendingBehavior: null,
         assignment: initialAssignment(action, '', model.layers.length) };
     });
   }
@@ -380,7 +417,10 @@ class App extends Component {
         while (this.quickQueue.length && this.state.tab === 'keys' && this.state.quickAssign &&
           this.state.file === file && this.state.project.id === project.id && this.state.layer === layer) {
           const next = await this.save({ action: 'binding', layer, key: position, binding: this.quickQueue.shift() });
-          if (++position >= next.layers[layer].keys.length) {
+          if (!next || !this.state.quickAssign) break;
+          const updated = next.layers[layer];
+          position = updated.keys.findIndex((_, index) => index > position && !updated.protectedKeys?.[index]);
+          if (position < 0) {
             this.setState({ selectedKey: null, binding: '', assignment: null });
             break;
           }
@@ -396,6 +436,13 @@ class App extends Component {
   quickKey(event) {
     if (!this.state.quickAssign || (event.target !== this.keyboardRoot && !event.target.matches('.keycap')) ||
       event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.code === 'Escape') {
+      event.preventDefault();
+      this.quickQueue.length = 0;
+      this.setState({ quickAssign: false, notice: 'Quick assign stopped. Use Undo to revert a saved change.' });
+      return;
+    }
+    if (event.target.matches('[data-source-key]')) return;
     const physical = [keyboardRows.QWERTY[0], keyboardRows.QWERTY[1] + ';', keyboardRows.QWERTY[2] + ',./'];
     const positions = keyboardRows[this.state.quickLayout];
     const letter = /^Key[A-Z]$/.test(event.code) ? event.code.slice(3) : ({Semicolon:';',Comma:',',Period:'.',Slash:'/'})[event.code];
@@ -403,7 +450,11 @@ class App extends Component {
     const mapped = row < 0 ? undefined : positions[row][physical[row].indexOf(letter)] || letter;
     const code = ({ ';':'SEMI', ',':'COMMA', '.':'DOT', '/':'FSLH', "'":'SQT' })[mapped] || mapped ||
       (/^Digit[0-9]$/.test(event.code) ? `N${event.code.slice(-1)}` :
-        ({Space:'SPACE',Enter:'RET',Escape:'ESC',Backspace:'BSPC',Tab:undefined})[event.code]);
+        /^F([1-9]|1[0-2])$/.test(event.code) ? event.code :
+        ({Space:'SPACE',Enter:'RET',Backspace:'BSPC',Delete:'DEL',ArrowUp:'UP',ArrowDown:'DOWN',
+          ArrowLeft:'LEFT',ArrowRight:'RIGHT',Home:'HOME',End:'END',PageUp:'PG_UP',PageDown:'PG_DN',
+          Minus:'MINUS',Equal:'EQUAL',BracketLeft:'LBKT',BracketRight:'RBKT',Backslash:'BSLH',
+          Backquote:'GRAVE',Quote:'SQT'})[event.code]);
     if (code && this.state.selectedKey !== null) {
       event.preventDefault();
       this.quickBinding(`&kp ${event.shiftKey ? `LS(${code})` : code}`);
@@ -438,6 +489,7 @@ class App extends Component {
   conditionalEditor() {
     const { model, busy, file } = this.state;
     if (!model?.layers.length) return el('p', { class: 'hint' }, 'Open a keymap with visual layers to edit layer rules.');
+    if (model.conditionalOrder) return el('p', { class: 'hint' }, 'Layer numbers depend on preprocessing. Edit layer rules in Source.');
     return el(ConditionalEditor, { key: file, rules: model.conditionalLayers || [], layers: model.layers,
       busy: busy || this.changed(), onSave: (fields) => this.run(() => this.save(fields)) });
   }
@@ -480,14 +532,19 @@ class App extends Component {
   }
 
   async applySource() {
+    let saved;
     try {
-      await this.save({ source: this.state.draft });
+      saved = await this.save({ source: this.state.draft });
     } catch (error) {
       if (!error.diagnostics) throw error;
       this.setState({ sourceCheck: { diagnostics: error.diagnostics } });
       return;
     }
-    this.setState({ tab: 'keys', sourceCheck: null, notice: 'Syntax checked. Keymap applied.' });
+    if (saved) {
+      const warnings = saved.validationWarnings || [];
+      this.setState({ sourceCheck: { diagnostics: [], warnings },
+        notice: warnings.length ? 'Keymap applied with warnings.' : 'Syntax checked. Keymap applied.' });
+    }
   }
 
   goToDiagnostic({ line, column }) {
@@ -497,6 +554,13 @@ class App extends Component {
     field.focus();
     field.setSelectionRange(offset, offset);
     field.scrollTop = Math.max(0, (line - 3) * parseFloat(getComputedStyle(field).lineHeight));
+  }
+
+  openSourceAt(line) {
+    const saved = !this.changed();
+    this.setState({ tab: 'source' }, () => {
+      if (saved && line && this.sourceField) this.goToDiagnostic({ line, column: 1 });
+    });
   }
 
   async createKeymap() {
@@ -536,6 +600,29 @@ class App extends Component {
       resetBoard: board,
       notice: next.added ? `Reset target saved to ${next.project.buildFile}. Select it when you need to build it.` : 'A reset target already exists for this board.',
     });
+  }
+
+  async addManualTarget(form) {
+    const { project, manual } = this.state;
+    const data = new FormData(form);
+    const target = Object.fromEntries(['board', 'shield', 'snippet', 'cmake-args', 'artifact-name']
+      .map(name => [name, data.get(name).trim()]));
+    if (data.has('persist')) {
+      const next = await request(`${endpoint}/${project.id}/build-config`, 'POST', target);
+      this.setState(({ targets }) => ({ project: next.project, targets: [...new Set([...targets, next.targetId])],
+        notice: next.added ? `Target saved to ${next.project.buildFile}.` : 'Existing build target selected.' }));
+    } else {
+      if (manual.length >= 8) throw new Error('Remove a temporary target before adding more than eight.');
+      this.setState({ manual: [...manual, target], notice: 'Temporary target added to this build session.' });
+    }
+    form.reset();
+  }
+
+  async enableFeatures(config) {
+    const { project, file, model } = this.state;
+    const next = await request(`${endpoint}/${project.id}/feature-config`, 'POST',
+      { config, file, revision: model.revision });
+    this.setState({ notice: `Enabled ${next.options.join(', ')} in ${next.file}. Rebuild to check the effective configuration.` });
   }
 
   async removeResetTarget(target) {
@@ -596,7 +683,7 @@ class App extends Component {
       }) }, 'Open demo')));
   }
 
-  keyboard(keys, selection) {
+  keyboard(keys, selection, current, combosByKey) {
     const { project, file, model, selectedKey, busy, layoutChoice, bulkMode, bulkKeys } = this.state;
     const native = model.physicalLayouts || [];
     const options = [...native, ...layouts].filter((layout) => layout.keys.length === keys.length);
@@ -606,12 +693,30 @@ class App extends Component {
     const cap = (index, style) => {
       const original = keys[index];
       const binding = baseBinding(model.timing, original);
+      const protectedKey = current?.protectedKeys?.[index];
+      const comboNames = combosByKey?.get(index);
+      const comboDescription = comboNames ? `Combos: ${comboNames.join(', ')}` : '';
+      const comboMarker = comboNames && el('span', { class: 'combo-marker', 'aria-hidden': 'true' });
+      if (!selection && (protectedKey || current?.visualError)) {
+        const reason = current.visualError || protectedKey.reason;
+        const options = protectedKey?.bindings || [binding];
+        return el('button', { key: index, type: 'button', class: 'keycap source-key', style, disabled: busy,
+          'data-source-key': '',
+          title: [`${reason} · ${options.join(' / ')} · Edit in Source`, comboDescription].filter(Boolean).join(' · '),
+          'aria-label': `Key ${index + 1}: ${reason}. Edit in Source`, 'aria-description': comboDescription || undefined,
+          onClick: event => {
+            if (!event.metaKey && !event.ctrlKey) this.openSourceAt(protectedKey?.line || current.sourceLine);
+          } },
+        el('span', { class: 'position' }, index + 1),
+        el('span', { class: 'key-face' }, el('span', { class: 'key-label' }, options.length === 1 ? options[0] : 'Conditional'),
+          el('span', { class: 'key-label key-detail' }, 'Source')), comboMarker);
+      }
       const hasTiming = original !== binding;
       const custom = actions.get(binding.split(' ')[0]);
       const [main, detail] = displayBinding(binding, custom, model.layers);
       return el('button', { key: index, type: 'button', class: 'keycap',
-        title: [custom?.name, binding, hasTiming && 'Custom timing'].filter(Boolean).join(' · '), style,
-        'aria-label': `Key ${index + 1}: ${binding}`,
+        title: [custom?.name, binding, hasTiming && 'Custom timing', comboDescription].filter(Boolean).join(' · '), style,
+        'aria-label': `Key ${index + 1}: ${binding}`, 'aria-description': comboDescription || undefined,
         'aria-pressed': selection ? selection.positions.includes(index) : bulkMode ? bulkKeys.includes(index) : selectedKey === index,
         disabled: busy,
         onPointerDown: selection ? undefined : event => {
@@ -630,7 +735,7 @@ class App extends Component {
       el('span', { class: 'position' }, index + 1),
       el('span', { class: 'key-face' }, el('span', { class: 'key-label' }, main),
         detail && el('span', { class: 'key-label key-detail' }, detail)),
-      hasTiming && el('span', { class: 'timing-dot', 'aria-label': 'Custom timing' }));
+      hasTiming && el('span', { class: 'timing-dot', 'aria-label': 'Custom timing' }), comboMarker);
     };
     return el('div', { class: 'key-layout', ref: !selection ? node => { this.keyboardRoot = node; } : undefined,
       tabIndex: !selection && this.state.quickAssign ? -1 : undefined,
@@ -690,8 +795,21 @@ class App extends Component {
     if (!model) return el('p', { class: 'hint' }, 'Create a keymap to start assigning keys.');
     const current = model.layers[layer];
     if (!current) return this.sourceLayoutPreview();
-    const custom = model.customBehaviors || [];
-    const selection = bulkMode ? bulkKeys : selectedKey === null ? [] : [selectedKey];
+    const { showCombos } = this.state;
+    const comboItems = model.combos?.items || [];
+    const visibleCombos = showCombos ? comboItems.filter(({ editable, layers }) =>
+      editable && (!layers.length || layers.includes(layer))) : [];
+    const combosByKey = new Map();
+    for (const { name, positions } of visibleCombos) {
+      for (const position of positions) {
+        if (!combosByKey.has(position)) combosByKey.set(position, []);
+        combosByKey.get(position).push(name);
+      }
+    }
+    const custom = (model.customBehaviors || []).filter(item => !model.conditionalOrder || (
+      item.hold !== 'mo' && item.tap !== 'tog'));
+    const editable = current.visualError ? [] : current.keys.flatMap((_, index) => current.protectedKeys?.[index] ? [] : [index]);
+    const selection = (bulkMode ? bulkKeys : selectedKey === null ? [] : [selectedKey]).filter(index => editable.includes(index));
     const savedBindings = selection.map(index => baseBinding(model.timing, current.keys[index]));
     const savedBinding = savedBindings.every(value => value === savedBindings[0]) ? savedBindings[0] || '' : '';
     const savedLabel = savedBinding.split(' ', 1)[0].slice(1);
@@ -701,16 +819,20 @@ class App extends Component {
     const pending = custom.find(({ id }) => id === pendingBehavior);
     const supportsKeepTap = action?.kind === 'auto-shift' || action?.kind === 'hold-tap' && action.tap === 'kp';
     const allTapKeys = savedBindings.every(value => hasTapKeycode(value, custom));
+    const standardModTap = bulkMode && !action && /^&mt(?:\s|$)/.test(binding.trim());
+    const keepStandardTap = standardModTap && !this.state.replaceTap;
     const keepingTap = bulkMode && supportsKeepTap && keepTap;
-    const incomplete = keepingTap ? !allTapKeys || (action.kind === 'hold-tap' && !String(assignment.values.hold).trim())
+    const incomplete = keepStandardTap ? !allTapKeys || !/^&mt\s+\S+/.test(binding.trim())
+      : keepingTap ? !allTapKeys || (action.kind === 'hold-tap' && !String(assignment.values.hold).trim())
       : assignmentIncomplete(action, assignment?.values);
     const timingKeys = savedBindings.filter(value => Object.hasOwn(model.timing?.supported || {}, value.split(' ', 1)[0].slice(1)));
-    const hasTimingOverrides = bulkKeys.some(index => model.timing?.keys?.[current.keys[index].split(' ', 1)[0].slice(1)]);
+    const hasTimingOverrides = selection.some(index => model.timing?.keys?.[current.keys[index].split(' ', 1)[0].slice(1)]);
     const pendingEdit = this.hasBindingDraft();
-    const values = group === 'Behaviors' ? behaviors : (groups[group] || groups.Letters).map((key) => `&kp ${key}`);
+    const listedBehaviors = model.conditionalOrder ? behaviors.filter(value => !/^&(mo|to|tog|sl|lt)\s/.test(value)) : behaviors;
+    const values = group === 'Behaviors' ? listedBehaviors : (groups[group] || groups.Letters).map((key) => `&kp ${key}`);
     const matching = filter.trim()
       ? [...new Set(Object.values(groups).flat())].filter(key => matchesKeycode(key, filter.trim())).map(key => `&kp ${key}`)
-        .concat(behaviors.filter(key => key.toLowerCase().includes(filter.trim().toLowerCase())))
+        .concat(listedBehaviors.filter(key => matchesBehavior(key, filter)))
       : values;
     return el('div', { class: 'editor-grid' },
       el('section', { class: 'panel keyboard-panel' },
@@ -722,32 +844,50 @@ class App extends Component {
                   this.setState({ layer: index, selectedKey: null, bulkMode: false, bulkKeys: [], binding: '', assignment: null, keepTap: false });
                 }
               } },
-            el('span', { class: 'layer-index' }, index), item.label))),
-          el('p', { class: 'hint' }, `${current.keys.length} positions`)),
-        el('button', { disabled: busy || this.changed(), onClick: () => {
+            !model.conditionalOrder && el('span', { class: 'layer-index' }, index), item.label, item.conditional && ' · Conditional'))),
+          model.conditionalOrder && el('p', { class: 'hint' }, 'Layers appear in source order. Preprocessing can change their numbers.'),
+          current.keys.length > 0 && el('p', { class: 'hint' }, `${current.keys.length} positions`)),
+        el('button', { disabled: busy || this.changed() || !model.layers.some(item => !item.visualError), onClick: () => {
           if (!this.canDiscardBinding()) return;
           const name = window.prompt('New layer name');
           if (name?.trim()) this.run(() => this.save({ action: 'layer', name: name.trim() }));
         } }, 'Add layer')),
-        el('div', { class: 'actions' }, el('button', { 'aria-pressed': quickAssign, disabled: busy || this.changed(),
+        current.visualError && el('div', { class: 'actions' }, el('p', { class: 'hint' }, current.visualError),
+          el('button', { onClick: () => this.openSourceAt(current.sourceLine) }, 'Edit layer in Source')),
+        !current.visualError && current.protectedKeys && el('p', { class: 'hint' },
+          'Keys marked Source come from a conditional or a macro. Select one to edit its definition in Source.'),
+        el('div', { class: 'actions' }, el('button', { 'aria-pressed': quickAssign, disabled: busy || this.changed() || !editable.length,
           onClick: () => this.setState({ quickAssign: !quickAssign, bulkMode: false, bulkKeys: [], keepTap: false,
             ...(bulkMode ? { binding: '', assignment: null } : {}) }) }, 'Quick assign'),
-        el('button', { type: 'button', disabled: busy,
+        el('button', { type: 'button', disabled: busy || Boolean(model.combos?.error),
           onClick: () => this.setState({ tab: 'behaviors', behaviorTab: 'combos' }) }, 'Edit combos'),
+        current.keys.length > 0 && el('label', { class: 'combo-release' },
+          el('input', { type: 'checkbox', checked: showCombos,
+            onChange: event => this.setState({ showCombos: event.currentTarget.checked }) }), 'Show combos'),
         quickAssign && el('label', null, 'Typing layout', el('select', { value: quickLayout,
           onChange: e => this.setState({ quickLayout: e.target.value }) },
         ...Object.keys(keyboardRows).map(name => el('option', { key: name, value: name }, name))))),
-        quickAssign && el('p', { class: 'hint' }, 'Select a key, then type or choose a palette entry to save and advance.'),
-        !bulkMode && el('p', { class: 'hint' }, '⌘-click or Ctrl-click to select multiple keys.'),
+        quickAssign && editable.length > 0 && el('p', { class: 'hint' }, 'Select a key, then type or choose a palette entry to save and advance. Press Esc to stop.'),
+        !bulkMode && editable.length > 0 && el('p', { class: 'hint' }, '⌘-click or Ctrl-click to select multiple keys.'),
         bulkMode && el('div', { class: 'key-selection-bar' },
           el('p', { class: 'hint', role: 'status' }, `${bulkKeys.length} selected on ${current.label}. ⌘-click or Ctrl-click to toggle a key.`),
           el('div', { class: 'actions' },
-            el('button', { type: 'button', disabled: busy || bulkKeys.length === current.keys.length,
-              onClick: () => this.setState({ bulkKeys: current.keys.map((_, i) => i) }) }, 'Select all keys'),
+            el('button', { type: 'button', disabled: busy || bulkKeys.length === editable.length,
+              onClick: () => this.setState({ bulkKeys: editable }) }, current.protectedKeys ? 'Select all editable keys' : 'Select all keys'),
             el('button', { type: 'button', disabled: busy || !bulkKeys.length,
               onClick: () => this.setState({ bulkKeys: [] }) }, 'Clear selection'))),
-        this.keyboard(current.keys),
-        el(LayerTools, { key: `${model.revision}/${layer}`, layer, layers: model.layers, busy: busy || this.changed(),
+        current.keys.length > 0 && this.keyboard(current.keys, null, current, combosByKey),
+        showCombos && current.keys.length > 0 && el('div', { class: 'keymap-combos' },
+          visibleCombos.length > 0
+            ? el('ul', { class: 'hint', 'aria-label': 'Combos on this layer' },
+              ...visibleCombos.map(({ name, positions, binding }) => el('li', { key: name },
+                el('strong', null, name), ` · Keys ${positions.map(index => index + 1).join(' + ')} → `,
+                el('code', null, binding))))
+            : el('p', { class: 'hint' }, 'No combos to display on this layer.'),
+          (model.combos?.error || comboItems.some(({ editable }) => !editable)) &&
+            el('p', { class: 'hint' }, 'Some combo definitions require viewing in Source.')),
+        !current.conditional && el(LayerTools, { key: `${model.revision}/${layer}`, layer, layers: model.layers,
+          conditionalOrder: model.conditionalOrder, busy: busy || this.changed(),
           onLayer: (operation, value) => this.canDiscardBinding() && this.run(() => this.save({ action: 'edit-layer', layer, operation, value })),
           onSensors: (bindings) => this.canDiscardBinding() && this.run(() => this.save({ action: 'sensor-bindings', layer, bindings })) })),
       el('section', { class: 'panel binding-panel' },
@@ -758,12 +898,12 @@ class App extends Component {
               : 'Select a key to change its ZMK behavior.')
           : el('form', { onSubmit: (event) => {
             event.preventDefault();
-            const positions = bulkMode ? { keys: bulkKeys } : { key: selectedKey };
+            const positions = bulkMode ? { keys: selection } : { key: selectedKey };
             this.run(() => this.save(action
               ? { action: bulkMode ? 'bulk-assign-behavior' : 'assign-behavior', layer, ...positions, behavior: action.id, keepTap: keepingTap,
                 values: Object.fromEntries(Object.entries(assignment.values).map(([slot, value]) =>
                   [slot, slot !== 'key' && ['mo', 'tog'].includes(action[slot]) ? Number(value) : value])) }
-              : { action: bulkMode ? 'bulk-binding' : 'binding', layer, ...positions, binding }));
+              : { action: bulkMode ? 'bulk-binding' : 'binding', layer, ...positions, binding, keepTap: keepStandardTap }), 'binding');
           } },
           el('p', { class: 'binding-saved hint' }, 'Saved in ', el('code', null, this.state.file), ' · ',
             savedBinding ? el('code', null, savedBinding) : 'Multiple bindings'),
@@ -778,7 +918,12 @@ class App extends Component {
           bulkMode && supportsKeepTap && el('label', { class: 'combo-release' },
             el('input', { type: 'checkbox', checked: keepTap, disabled: busy, onChange: e => this.setState({ keepTap: e.target.checked }) }),
             'Keep each key’s tap keycode'),
-          keepingTap && !allTapKeys && el('p', { class: 'hint' }, 'Keeping taps requires a tap keycode on every selected key.'),
+          standardModTap && el('label', { class: 'combo-release' },
+            el('input', { type: 'checkbox', checked: keepStandardTap, disabled: busy,
+              onChange: event => this.setState({ replaceTap: !event.target.checked }) }),
+            'Keep each key’s tap keycode'),
+          (keepingTap || keepStandardTap) && !allTapKeys &&
+            el('p', { class: 'hint' }, 'Keeping taps requires a tap keycode on every selected key.'),
           action ? el(BehaviorAssignment, { key: action.id, action, values: assignment.values, layers: model.layers,
             groups, busy, keepTap: keepingTap, onInput: (slot, value) => this.setState({
               assignment: { ...assignment, values: { ...assignment.values, [slot]: value } },
@@ -786,6 +931,7 @@ class App extends Component {
             : el('label', null, 'ZMK binding', el('input', { value: binding, spellcheck: false, disabled: busy,
               onInput: (event) => this.setState({ binding: event.target.value }) })),
           el('div', { class: 'binding-apply' },
+            this.state.errorScope === 'binding' && el('p', { class: 'field-error', role: 'alert' }, this.state.error),
             el('button', { class: 'primary', disabled: busy || this.changed() || incomplete || !pendingEdit,
               'aria-describedby': 'apply-status' }, bulkMode ? 'Apply binding to selection' : 'Apply binding'),
             el('p', { id: 'apply-status', class: pendingEdit ? 'hint pending-binding' : 'hint', 'aria-live': 'polite' },
@@ -811,7 +957,8 @@ class App extends Component {
             busy: busy || this.changed(),
             onSave: (values) => this.run(() => this.save({ action: 'key-timing', layer, key: selectedKey, values })) })),
         selection.length > 0 && !action && el('div', { class: 'picker' },
-          el(BindingTools, { key: JSON.stringify([this.state.file, layer, selection]), savedBinding, groups, layers: model.layers, busy, onPick: value => quickAssign
+          el(BindingTools, { key: JSON.stringify([this.state.file, layer, selection]), savedBinding, groups, layers: model.layers,
+            allowLayerActions: !model.conditionalOrder, busy, onPick: value => quickAssign
             ? this.quickBinding(value) : this.setState({ binding: value }) }),
           el('label', null, 'Find a keycode or behavior', el('input', { type: 'search', value: filter,
             onInput: (event) => this.setState({ filter: event.target.value }) })),
@@ -819,8 +966,9 @@ class App extends Component {
             ...[...Object.keys(groups), 'Behaviors'].map((name) =>
               el('button', { 'aria-pressed': name === group, onClick: () => this.setState({ group: name, filter: '' }) }, name))),
           el('div', { class: 'palette' }, ...matching.map((value) =>
-            el('button', { key: value, title: value, onClick: () => quickAssign ? this.quickBinding(value) : this.setState({ binding: value }) },
-              value.startsWith('&kp ') ? value.slice(4) : value)),
+            el('button', { key: value, title: behaviorOptions[value] || value,
+              onClick: () => quickAssign ? this.quickBinding(value) : this.setState({ binding: value }) },
+              value.startsWith('&kp ') ? value.slice(4) : behaviorOptions[value])),
           !matching.length && el('p', { class: 'hint' }, 'No matches. Enter a custom binding above.')))));
   }
 
@@ -839,12 +987,13 @@ class App extends Component {
   }
 
   comboEditor(visible) {
-    const { model, busy, project, file } = this.state;
+    const { model, busy, project, file, error, errorScope } = this.state;
     if (!model) return visible ? el('p', { class: 'hint' }, 'Create or select a keymap to edit combos.') : null;
     return el(ComboEditor, { key: `${project.id}/${file}`, visible, model: model.combos || { items: [] },
       layers: model.layers, actions: model.customBehaviors || [], groups: this.keyGroups(), busy: busy || this.changed(),
       renderKeyboard: (keys, positions, onKey) => this.keyboard(keys, { positions, onKey }),
-      onSave: (fields) => this.run(() => this.save(fields)) });
+      error: errorScope === 'combo' ? error : '',
+      onSave: (fields) => this.run(() => this.save(fields), 'combo') });
   }
 
   sourceEditor() {
@@ -925,6 +1074,17 @@ class App extends Component {
         el('p', { class: 'hint' }, file ? `Saved keymap: ${file}` : 'Using the firmware’s default keymap.'),
         Boolean(this.state.model?.requiredFeatures?.length) && el('p', { class: 'hint' },
           `Keymap features require ${this.state.model.requiredFeatures.map(option => `${option}=y`).join(', ')}. Check your board’s .conf and hardware support. The build checks the effective configuration for each target.`),
+        Boolean(this.state.model?.requiredFeatures?.length) && el('form', { class: 'actions', onSubmit: event => {
+          event.preventDefault();
+          const config = new FormData(event.currentTarget).get('config');
+          if (window.confirm(`Enable these features in ${config}? Check that the target hardware supports them.`)) {
+            this.run(() => this.enableFeatures(config));
+          }
+        } }, el('label', null, 'Project configuration', el('select', { required: true, name: 'config', disabled: busy },
+          el('option', { value: '', selected: true, disabled: true }, 'Choose a .conf file'),
+          ...(project.featureConfigs || []).map(name => el('option', { key: name, value: name },
+            name === 'default.conf' ? 'default.conf · all targets' : name)))),
+        el('button', { disabled: busy || this.changed() }, 'Enable required features')),
         workspaceMounted && el('p', { class: 'hint' }, 'Using the mounted west workspace.'),
         el('div', { class: 'targets' }, ...project.targets.map((target) => el('div', { class: 'target', key: target.id },
           el('input', { type: 'checkbox', checked: targets.includes(target.id),
@@ -939,12 +1099,15 @@ class App extends Component {
         el('form', { class: 'manual-target', onSubmit: (event) => {
           event.preventDefault();
           const form = event.currentTarget;
-          const values = new FormData(form);
-          this.setState({ manual: [...manual, { board: values.get('board').trim(), shield: values.get('shield').trim() }] });
-          form.reset();
-        } }, el('label', null, 'Board', el('input', { name: 'board', required: true, placeholder: 'nice_nano_v2' })),
-        el('label', null, 'Shield', el('input', { name: 'shield', placeholder: 'corne_left' })),
-        el('button', { disabled: manual.length >= 8 }, 'Add target')),
+          this.run(() => this.addManualTarget(form));
+        } }, el('label', null, 'Board', el('input', { name: 'board', required: true, placeholder: 'e.g. nice_nano_v2' })),
+        el('label', null, 'Shield', el('input', { name: 'shield', placeholder: 'e.g. corne_left' })),
+        el('details', null, el('summary', null, 'Target options'),
+          el('label', null, 'Snippet', el('input', { name: 'snippet' })),
+          el('label', null, 'CMake arguments', el('input', { name: 'cmake-args', placeholder: '-DNAME=value' })),
+          el('label', null, 'Artifact name', el('input', { name: 'artifact-name' }))),
+        el('label', { class: 'combo-release' }, el('input', { type: 'checkbox', name: 'persist' }), 'Save to build.yaml'),
+        el('button', { disabled: busy }, 'Add target')),
         ...manual.map((target, index) => el('div', { class: 'target' },
           el('span', null, `${target.board} ${target.shield}`),
           el('button', { onClick: () => this.setState({ manual: manual.filter((_, i) => i !== index) }) }, 'Remove'))),
@@ -978,6 +1141,8 @@ class App extends Component {
           job.state === 'succeeded' && !job.targets.some(target => target.warnings?.length) &&
             job.targets.some(target => target.side && target.files.length) &&
             el('p', { class: 'hint' }, 'Download the firmware for each half, then flash each file to its matching half.'),
+          job.targets.some(target => target.files?.some(name => name.endsWith('.uf2'))) &&
+            el('p', { class: 'hint' }, 'Enter bootloader mode using your controller’s instructions. If it appears as a USB drive, copy the matching UF2 to it and wait for the drive to disconnect.'),
           job.message && el('p', { class: 'error' }, job.message),
           ...job.targets.map((target) => el('div', { class: 'result', key: target.id },
             el('strong', null, [targetSide[target.side], target.shield || target.board].filter(Boolean).join(' · ')),
@@ -994,8 +1159,9 @@ class App extends Component {
   }
 
   render() {
-    const { projects, project, file, busy, notice, error, importOpen, tab, newFile, createName,
+    const { projects, project, file, model, busy, notice, error, importOpen, tab, newFile, createName,
       keyCount, catalogOpen } = this.state;
+    const undo = project && file && this.undoHistory.get(filePath(project, file))?.at(-1);
     return el('div', { class: 'builder' },
       el('header', { class: 'header' },
         el('div', { class: 'identity' }, el('span', { class: 'mark', 'aria-hidden': 'true' }, 'Z'),
@@ -1016,7 +1182,9 @@ class App extends Component {
               draft: this.state.model?.source || '', sourceCheck: null });
           } }, importOpen ? 'Close import' : 'Import project'))),
       el('main', null,
-        error && el('p', { class: 'error', role: 'alert' }, error),
+        error && !(tab === 'keys' && this.state.errorScope === 'binding') &&
+          !(tab === 'behaviors' && this.state.behaviorTab === 'combos' && this.state.errorScope === 'combo') &&
+          el('p', { class: 'error', role: 'alert' }, error),
         catalogOpen ? this.layoutCatalog() : !project || importOpen ? this.importForm() : el('div', null,
           el('section', { class: 'project-bar' },
             el('div', null, el('h2', null, project.name),
@@ -1028,6 +1196,9 @@ class App extends Component {
                   if (this.canLeave()) this.run(() => this.openFile(select.value));
                   else select.value = file;
                 } }, ...project.keymaps.map((name) => el('option', { value: name }, name))),
+              file && el('button', { disabled: busy, onClick: () => {
+                if (this.canLeave()) this.run(() => this.openFile(file));
+              } }, 'Reload keymap'),
               el('button', { disabled: busy, onClick: () => {
                 if (this.canLeave()) this.setState({ newFile: !newFile,
                   createName: `${project.keyboards[0] || 'keyboard'}.keymap` });
@@ -1043,7 +1214,9 @@ class App extends Component {
           el('nav', { class: 'tab-bar', 'aria-label': 'Workspace' },
             ...[['keys', 'Keymap'], ['behaviors', 'Custom behaviors'], ['properties', 'Properties'], ['source', 'Source'], ['build', 'Build']].map(([id, name]) =>
               el('button', { 'aria-pressed': tab === id, disabled: busy, onClick: () => this.setState({ tab: id }) }, name)),
-            el('span', { role: 'status' }, this.changed() ? 'Unsaved source changes' : notice)),
+            model && (tab === 'keys' || tab === 'source') && el('button', { disabled: busy || undo?.revision !== model.revision,
+              onClick: () => this.run(() => this.undoSource()) }, 'Undo'),
+            el('span', { role: 'status' }, [this.changed() && 'Unsaved source changes', notice].filter(Boolean).join(' · '))),
           tab === 'keys' ? this.keyEditor() : tab === 'behaviors' ? this.customBehaviorWorkspace()
             : tab === 'properties' ? this.propertiesEditor() : tab === 'source' ? this.sourceEditor() : this.buildEditor(),
           this.comboEditor(tab === 'behaviors' && this.state.behaviorTab === 'combos'))));

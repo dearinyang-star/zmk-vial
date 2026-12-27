@@ -5,7 +5,7 @@ import re
 from behavior_schema import BOOL_FIELDS, BUILTINS, MACRO_CONTROLS, RESERVED_LABELS, SCHEMAS
 from combos import insert_before_close, properties
 from custom_behaviors import child_text, devicetree_nodes
-from keymap import bindings, tokens
+from keymap import binding_parts, bindings, tokens
 from layers import apply_replacements
 
 LABEL = re.compile(r'[A-Za-z_]\w{0,62}', re.ASCII)
@@ -91,16 +91,18 @@ def full_property(field, value):
 
 def check_actions(kind, count, line):
     value = line.split('=', 1)[1].strip().removesuffix(';')
-    steps = [tokens(value[a:b]) for a, b in bindings(tokens(value))]
+    steps = [binding_parts(value[a:b]) for a, b in bindings(tokens(value))]
     maximum = {'hold-tap': 2, 'mod-morph': 2, 'sticky-key': 1, 'sensor-rotate': 2, 'sensor-rotate-var': 2}.get(kind)
     if maximum and len(steps) != maximum:
         raise ValueError(f'This behavior requires {maximum} result bindings.')
+    if kind == 'hold-tap' and any(len(parts) != 1 for parts in steps):
+        raise ValueError('Hold-Tap requires two behavior references without arguments, such as <&kp>, <&kp>.')
     if not kind.startswith('macro'):
         return
     pending = set()
     results = 0
     for items in steps:
-        ref = items[0][0]
+        ref = items[0]
         forwarding = FORWARD.fullmatch(ref)
         if forwarding:
             source, target = map(int, forwarding.groups())

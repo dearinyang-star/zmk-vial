@@ -81,7 +81,7 @@ export class ComboEditor extends Component {
           h(BindingTools, { groups, layers, busy, onPick: binding => this.update('binding', binding) })));
   }
 
-  render({ visible, model, layers, actions, busy, renderKeyboard }, { previous, draft, previewLayer, assignment }) {
+  render({ visible, model, layers, actions, busy, renderKeyboard, error }, { previous, draft, previewLayer, assignment }) {
     if (!visible) return null;
     if (model.error) return h('p', { class: 'hint' }, model.error);
     if (!layers.length) return h('p', { class: 'hint' }, 'Open a keymap with visual layers to edit its combos.');
@@ -131,6 +131,7 @@ export class ComboEditor extends Component {
                 h('button', {type: 'button', 'aria-pressed': !draft.layers.length, onClick: () => this.update('layers', [])}, 'All layers'),
                 ...layers.map(({label}, index) => h('button', {type: 'button', key: index, 'aria-pressed': draft.layers.includes(index),
                   onClick: () => this.update('layers', toggle(draft.layers, index))}, label))))),
+          error && h('p', { class: 'field-error', role: 'alert' }, error),
           h('div', {class: 'combo-actions'},
             h('button', {class: 'primary', disabled: busy || unavailable || incomplete || draft.positions.length < 2
               || !draft.name.trim() || !!nameError || (!action && !draft.binding.trim())}, 'Save combo'),
