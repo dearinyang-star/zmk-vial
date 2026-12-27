@@ -7,6 +7,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 env:
   APP_ARCHIVE: ZMK-Keymap-Builder-macos-arm64.zip
 
@@ -40,15 +44,21 @@ jobs:
           echo "226c0e0983c7f94df459997f673a8a118c63771b0175f6acf5a21b9307f2f468  $archive" | shasum -a 256 -c -
           unzip -q "$archive"
           cd "$GITHUB_WORKSPACE"
-          "$cli_dir/cargo-tauri" tauri build --bundles app \
-            --config '{"bundle":{"macOS":{"signingIdentity":"-"}}}' -- --locked
+          "$cli_dir/cargo-tauri" tauri build --bundles app -- --locked
 
       - name: Verify and package app
         run: |
           app='src-tauri/target/release/bundle/macos/ZMK Keymap Builder.app'
-          test -x "$app/Contents/MacOS/zmk-keymap-builder"
-          test -x "$app/Contents/MacOS/zmk-service"
+          executable="$app/Contents/MacOS/zmk-keymap-builder"
+          service="$app/Contents/MacOS/zmk-service"
+          test -x "$executable"
+          test -x "$service"
+          codesign --force --sign - "$app"
           codesign --verify --deep --strict "$app"
+          data_dir="$(mktemp -d)"
+          printf '%s\n' '{"id":1,"method":"GET","path":"/api/projects"}' |
+            "$service" --data "$data_dir" |
+            python3 -c 'import json, sys; response = json.load(sys.stdin); assert response["id"] == 1 and response["status"] == 200 and response["body"]["projects"] == [], response'
           ditto -c -k --keepParent "$app" "$APP_ARCHIVE"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
