@@ -113,6 +113,22 @@ function previewLayout(layout) {
   return layoutView(layout, (index, style) => el('span', { class: 'keycap preview-key', key: index, style }, index + 1));
 }
 
+function progressView(title, steps = [], startedAt) {
+  const seconds = Math.max(0, Math.round(Date.now() / 1000 - startedAt));
+  const elapsed = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  return el('section', { class: 'progress', 'aria-label': title, 'aria-live': 'off' },
+    el('div', { class: 'progress-title' }, el('strong', null, title),
+      startedAt > 0 && el('span', { 'aria-label': 'Elapsed time' }, elapsed)),
+    el('ol', null, ...steps.map(({ label, state, detail, percent }) => el('li', { key: label, class: `step ${state}`,
+      'aria-current': state === 'active' ? 'step' : undefined },
+    el('span', { class: 'step-mark', 'aria-hidden': 'true' }, { done: '✓', failed: '!' }[state]),
+    el('span', { class: 'step-label' }, label),
+    state === 'active' && el('small', null, detail),
+    state === 'active' && el('div', { class: `bar${percent === undefined ? ' waiting' : ''}`, role: 'progressbar',
+      'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': percent },
+    el('div', { style: percent === undefined ? undefined : { width: `${percent}%` } }))))));
+}
+
 class App extends Component {
   state = {
     projects: [], mountedProjects: [], project: null, file: '', model: null, draft: '', sourceCheck: null, layer: 0, selectedKey: null,
@@ -128,6 +144,7 @@ class App extends Component {
   undoHistory = new Map();
   quickQueue = [];
   quickRunning = false;
+  followLog = true;
   protectSource = (event) => {
     if (this.changed() || this.hasBindingDraft()) {
       event.preventDefault();
@@ -157,7 +174,7 @@ class App extends Component {
     this.timer = setInterval(() => {
       this.poll();
       if (this.state.buildEnvironment?.state === 'installing') {
-        this.checkBuildEnvironment();
+        this.checkBuildEnvironment(true);
       }
     }, 1800);
   }
@@ -166,6 +183,7 @@ class App extends Component {
     if (platform.desktop && this.state.tab === 'build' && previous.tab !== 'build' && this.state.project?.hasManifest) {
       this.checkBuildEnvironment();
     }
+    if (this.logView && this.followLog && previous.log !== this.state.log) this.logView.scrollTop = this.logView.scrollHeight;
   }
 
   componentWillUnmount() {
@@ -626,8 +644,9 @@ class App extends Component {
     const job = await request(`${endpoint}/${project.id}/builds`, 'POST', {
       file, revision: model?.revision, targets, manual, refresh, ...(platform.desktop ? { backend: buildBackend } : {}),
     });
+    this.followLog = true;
     this.setState({ jobs: [job, ...jobs].slice(0, 20), jobId: job.id, log: '', logsOpen: true, tab: 'build',
-      refresh: false });
+      refresh: false }, () => this.resultsView?.scrollIntoView({ block: 'nearest' }));
   }
 
   async addResetTarget(board) {
@@ -740,7 +759,8 @@ class App extends Component {
       (platform.desktop || window.showOpenFilePicker) && el('button', { type: 'button', disabled: busy,
         onClick: () => this.run(() => this.openLocalFile()) }, 'Open local keymap')),
     platform.desktop && sourceKind === 'github' && nativeSetup?.state !== 'ready' && el('div', { class: 'build-route' },
-      el('p', { class: 'hint', role: 'status' }, nativeSetup?.message || 'Install the macOS build tools to use the app’s Git.'),
+      nativeSetup?.steps ? progressView('Installing build tools', nativeSetup.steps, nativeSetup.startedAt)
+        : el('p', { class: 'hint', role: 'status' }, nativeSetup?.message || 'Install the macOS build tools to use the app’s Git.'),
       !['installing', 'unsupported'].includes(nativeSetup?.state) && el('button', { type: 'button', disabled: busy,
         onClick: () => this.prepareBuildEnvironment('native') }, 'Install build tools')),
     el('div', { class: 'build-route' }, el('p', { class: 'hint', id: 'demo-help' },
@@ -1116,16 +1136,23 @@ class App extends Component {
         onInput: (event) => this.setState({ draft: event.target.value, sourceCheck: null, notice: '' }) }));
   }
 
-  async checkBuildEnvironment() {
-    if (this.state.checkingEnvironment) return;
-    this.setState({ checkingEnvironment: true });
+  // Quiet checks leave the controls in place so that polling does not move the page.
+  async checkBuildEnvironment(quiet = false) {
+    if (this.checkingBackend) return;
+    this.checkingBackend = true;
+    const backend = this.state.buildBackend;
+    if (!quiet) this.setState({ checkingEnvironment: true });
+    let next;
     try {
-      this.setState({ buildEnvironment: await request(`${buildEnvironmentPath}?backend=${this.state.buildBackend}`) });
+      next = await request(`${buildEnvironmentPath}?backend=${backend}`);
     } catch (error) {
-      this.setState({ buildEnvironment: { state: 'error', message: error.message || String(error) } });
-    } finally {
-      this.setState({ checkingEnvironment: false });
+      next = { state: 'error', message: error.message || String(error) };
     }
+    this.checkingBackend = false;
+    if (backend !== this.state.buildBackend) return this.checkBuildEnvironment();
+    const installed = this.state.buildEnvironment?.state === 'installing' && next.state === 'ready';
+    this.setState({ buildEnvironment: next, checkingEnvironment: false,
+      ...(installed ? { notice: 'Build tools installed. You can build firmware now.' } : {}) });
   }
 
   prepareBuildEnvironment(backend) {
@@ -1164,17 +1191,19 @@ class App extends Component {
           el('option', { value: 'native' }, 'macOS (native)'), el('option', { value: 'docker' }, 'Docker'))),
           buildBackend === 'native' && el('p', { class: 'hint' },
             'Native builds run project build scripts with your Mac user permissions. Build projects you trust.'),
-          el('p', { class: 'hint', role: 'status' }, buildEnvironment?.message || 'Checking build environment…'),
+          buildEnvironment?.steps ? progressView('Installing build tools', buildEnvironment.steps, buildEnvironment.startedAt)
+            : el('p', { class: 'hint', role: 'status' }, buildEnvironment?.message || 'Checking build environment…'),
           ['tools_missing', 'image_missing'].includes(buildEnvironment?.state) && el('button', {
             type: 'button', disabled: busy || checkingEnvironment,
             onClick: () => this.prepareBuildEnvironment(buildBackend) },
           buildBackend === 'native' ? 'Install build tools' : 'Prepare build environment'),
-          !checkingEnvironment && buildEnvironment?.state !== 'ready' && el('button', { type: 'button', disabled: busy,
+          buildEnvironment && !['ready', 'installing'].includes(buildEnvironment.state) && el('button', { type: 'button',
+            disabled: busy || checkingEnvironment,
             onClick: () => this.checkBuildEnvironment() }, 'Check again')),
         el('p', { class: 'hint' }, file ? `Saved keymap: ${file}` : 'Using the firmware’s default keymap.'),
         Boolean(this.state.model?.requiredFeatures?.length) && el('p', { class: 'hint' },
           `Keymap features require ${this.state.model.requiredFeatures.map(option => `${option}=y`).join(', ')}. Check your board’s .conf and hardware support. The build checks the effective configuration for each target.`),
-        Boolean(this.state.model?.requiredFeatures?.length) && el('form', { class: 'actions', onSubmit: async event => {
+        Boolean(this.state.model?.requiredFeatures?.length) && el('form', { class: 'actions feature-config', onSubmit: async event => {
           event.preventDefault();
           const config = new FormData(event.currentTarget).get('config');
           if (await confirmAction(`Enable these features in ${config}? Check that the target hardware supports them.`)) {
@@ -1228,23 +1257,22 @@ class App extends Component {
           disabled: busy || active || this.changed() || targets.length + manual.length === 0 ||
             (platform.desktop && buildEnvironment?.state !== 'ready'),
           onClick: () => this.run(() => this.build()) }, active ? 'Building…' : 'Build firmware')),
-      el('section', { class: 'panel results' },
+      el('section', { class: 'panel results', ref: (node) => { this.resultsView = node; } },
         el('h2', null, 'Firmware'),
         !jobs.length && el('p', { class: 'hint' }, 'Completed builds appear here with a download for each target.'),
         jobs.length > 0 && el('label', null, 'Build', el('select', { value: jobId, 'aria-label': 'Build history',
           onChange: (event) => this.setState({ jobId: event.target.value, log: '', logsOpen: false }) },
           ...jobs.map((item) => el('option', { value: item.id }, `${item.id.slice(0, 8)} · ${item.state}`)))),
         job && el('div', { class: 'job', 'aria-live': 'polite' },
-          busyBuild(job) && el('p', { class: 'hint build-progress' }, job.state === 'queued'
-            ? 'Waiting to start. This page updates automatically when the build begins.'
-            : 'Build running. This page updates automatically. The first build may need to download dependencies before compilation starts.'),
+          busyBuild(job) && progressView(job.state === 'queued' ? 'Waiting to start' : 'Building firmware', job.steps, job.startedAt),
+          busyBuild(job) && el('p', { class: 'hint' }, 'The first build downloads ZMK and its modules, which can take several minutes.'),
           job.state === 'succeeded' && !job.targets.some(target => target.warnings?.length) &&
             job.targets.some(target => target.side && target.files.length) &&
             el('p', { class: 'hint' }, 'Download the firmware for each half, then flash each file to its matching half.'),
           job.targets.some(target => target.files?.some(name => name.endsWith('.uf2'))) &&
             el('p', { class: 'hint' }, 'Enter bootloader mode using your controller’s instructions. If it appears as a USB drive, copy the matching UF2 to it and wait for the drive to disconnect.'),
           job.message && el('p', { class: 'error' }, job.message),
-          ...job.targets.map((target) => el('div', { class: 'result', key: target.id },
+          ...job.targets.filter(target => !busyBuild(job) || !busyBuild(target)).map((target) => el('div', { class: 'result', key: target.id },
             el('strong', null, [targetSide[target.side], target.shield || target.board].filter(Boolean).join(' · ')),
             el('span', { class: `state ${target.state}` }, target.state),
             target.message && el('small', null, target.message),
@@ -1253,7 +1281,8 @@ class App extends Component {
             ...target.files.map((name) => this.exportLink(`/api/builds/${job.id}/download/${encodeURIComponent(name)}`, name)))),
           el('button', { onClick: () => this.setState({ logsOpen: !logsOpen }, () => this.poll(true)) },
             logsOpen ? 'Hide log' : 'Show build log'),
-          logsOpen && el('pre', { class: 'log', 'aria-label': 'Build log' }, log || (busyBuild(job)
+          logsOpen && el('pre', { class: 'log', 'aria-label': 'Build log', 'aria-live': 'off', ref: (node) => { this.logView = node; },
+            onScroll: ({ currentTarget: view }) => { this.followLog = view.scrollHeight - view.scrollTop - view.clientHeight < 24; } }, log || (busyBuild(job)
             ? 'Build output will appear here as soon as it is available.' : 'No build output was recorded.')))));
   }
 

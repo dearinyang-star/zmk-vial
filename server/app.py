@@ -12,7 +12,7 @@ from unicodedata import normalize
 from urllib.parse import parse_qs, unquote, urlsplit
 from uuid import uuid4
 
-from builds import Builds, cmake_args
+from builds import Builds, build_steps, cmake_args
 from custom_behaviors import add_custom_behavior, build_custom_binding, custom_behaviors, custom_binding, tap_keycode
 from combos import save_combo
 from layers import check_conditional_layer_bindings, edit_layer, save_conditional, save_sensors
@@ -198,6 +198,10 @@ class Handler(BaseHTTPRequestHandler):
                     items = sorted(BUILDS.jobs.glob('*/job.json'), key=lambda f: f.stat().st_mtime, reverse=True)
                     jobs = [job for file in items if not file.is_symlink() and not file.parent.is_symlink() and
                             (job := read_json(file))['project'] == folder.name]
+                    for job in jobs[:20]:
+                        if job['state'] in ('queued', 'running'):
+                            log = safe_path(BUILDS.jobs / job['id'], 'build.log')
+                            job['steps'] = build_steps(job, log.read_text('utf-8', 'replace') if log.is_file() else '')
                     return jobs[:20], 200
                 if method == 'POST':
                     return self.start_build(folder, self.payload()), 202

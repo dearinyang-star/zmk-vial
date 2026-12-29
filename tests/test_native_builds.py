@@ -3,7 +3,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import ANY, patch
 
-from native_builds import MacBuilds, SDK_ASSETS, sdk_version
+from builds import build_steps
+from native_builds import COMPILER_SIZES, INSTALL_STEPS, MacBuilds, NativeToolchain, SDK_ASSETS, sdk_version
 from projects import RequestError, read_json
 
 
@@ -84,5 +85,63 @@ class NativeBuildTests(unittest.TestCase):
                 self.assertFalse(source.exists())
                 self.assertFalse(staged.exists())
                 self.assertEqual(read_json(folder / 'job.json')['message'], 'Build diagnostic')
+            finally:
+                builds.stop()
+
+    def test_install_steps_report_the_active_download(self):
+        with TemporaryDirectory() as directory:
+            toolchain = NativeToolchain(Path(directory))
+            archive = Path(directory) / 'toolchain.tar.xz'
+            size = COMPILER_SIZES['0.16.8']
+            toolchain.progress = (3, 'Downloading', archive, size)
+            self.assertEqual(toolchain.steps()[3]['percent'], 0)
+            with archive.open('wb') as stream:
+                stream.truncate(size // 2)
+            steps = toolchain.steps()
+            self.assertEqual([step['state'] for step in steps], ['done'] * 3 + ['active', 'pending'])
+            self.assertEqual((steps[3]['percent'], steps[3]['detail']), (50, 'Downloading 43 of 85 MB'))
+            self.assertEqual(len(steps), len(INSTALL_STEPS))
+
+    def test_build_steps_follow_the_job_and_its_latest_command(self):
+        rows = [{'side': side, 'shield': f'corne_{side}', 'board': 'nice_nano_v2', 'state': 'queued'} for side in ('left', 'right')]
+        job = {'state': 'queued', 'targets': rows}
+        self.assertEqual([step['state'] for step in build_steps(job, '')], ['pending'] * 3)
+        job['state'] = 'running'
+        log = '\n$ west init -l manifest\n\n$ west update\n=== updating zmk (zmk):\n=== updating zephyr (zephyr):\n'
+        first = build_steps(job, log)[0]
+        self.assertEqual((first['state'], first['detail']), ('active', 'Fetching zephyr · repository 2'))
+        rows[0]['state'] = 'failed'
+        rows[1]['state'] = 'running'
+        log += '\n$ west build -b nice_nano_v2\n[300/300] Linking\n\n$ west build -b nice_nano_v2\n-- west build: configuring\n'
+        steps = build_steps(job, log)
+        self.assertEqual([step['state'] for step in steps], ['done', 'failed', 'active'])
+        self.assertEqual(steps[2]['label'], 'Right · corne_right')
+        self.assertEqual(steps[2]['detail'], 'Configuring')
+        self.assertNotIn('percent', steps[2])
+        steps = build_steps(job, log + '[1/200] Generating\n[50/200] Building C object\n')
+        self.assertEqual((steps[2]['percent'], steps[2]['detail']), (25, 'Compiling 50 of 200'))
+
+    def test_target_environment_installs_nanopb_requirements(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            builds = MacBuilds(root, root / 'cache')
+            zephyr = root / 'zephyr'
+            nanopb = root / 'modules' / 'lib' / 'nanopb' / 'extra' / 'requirements.txt'
+            for file in (zephyr / 'scripts' / 'requirements-base.txt', nanopb):
+                file.parent.mkdir(parents=True)
+                file.write_text('packaging\n')
+            (zephyr / 'VERSION').write_text('VERSION_MAJOR = 3\nVERSION_MINOR = 5\n')
+
+            def run(args, *_):
+                python = Path(args[-1]) / 'bin' / 'python3'
+                if 'venv' in args:
+                    python.parent.mkdir(parents=True)
+                    python.touch(mode=0o700)
+
+            try:
+                with patch.object(builds, 'run_command', side_effect=run) as command:
+                    builds.target_environment(root, zephyr, None, builds.west_environment())
+                self.assertIn(nanopb, command.call_args.args[0])
+                self.assertIn('setuptools<81', command.call_args.args[0])
             finally:
                 builds.stop()

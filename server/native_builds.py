@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tarfile
 from tempfile import TemporaryDirectory
+import time
 
 from builds import Builds, command
 from desktop_builds import DesktopBuilds
@@ -26,11 +27,16 @@ SDK_ASSETS = {
     '0.17.0': ('d6dd38ac08d1e3e8d4653a7f03f6f52a704fc9317d8eed6e950e107829f929c4',
                '1168c50a193a7d5b8ee583dad70bd33bbe43903551096f2e4854cd527c415d5c'),
 }
+COMPILER_SIZES = {'0.16.8': 85438248, '0.17.0': 98951772}
 WEST = 'west==1.5.0'
-HOST_PACKAGES = ('python=3.12', 'pip', 'git', 'cmake=3.31', 'ninja', 'gperf', 'dtc')
-
 # nanopb imports pkg_resources, which newer setuptools releases no longer include.
 SETUPTOOLS = 'setuptools<81'
+HOST_PACKAGES = ('python=3.12', 'pip', 'git', 'cmake=3.31', 'ninja', 'gperf', 'dtc')
+
+
+INSTALL_STEPS = ('Download the installer', 'Install Python, Git and CMake', 'Install west',
+                 *(f'Install Zephyr SDK {version}' for version in SDK_ASSETS))
+
 
 def select_backend(value):
     if value not in ('native', 'docker'):
@@ -55,6 +61,7 @@ class NativeToolchain:
         self.bin = root / 'host' / 'bin'
         self.ready = root / '.ready'
         self.log = root / 'install.log'
+        self.progress = (0, 'Starting', None, 0)
 
     def sdk(self, version):
         return self.root / f'zephyr-sdk-{version}'
@@ -75,7 +82,22 @@ class NativeToolchain:
                 'GIT_SSL_CAINFO': cert, 'PIP_CONFIG_FILE': '/dev/null', 'PYTHONPATH': '',
                 'PYTHONNOUSERSITE': '1', 'ZEPHYR_TOOLCHAIN_VARIANT': 'zephyr'}
 
+    def steps(self):
+        current, detail, file, size = self.progress
+        steps = [{'label': label, 'state': 'done' if index < current else 'active' if index == current else 'pending'}
+                 for index, label in enumerate(INSTALL_STEPS)]
+        steps[current]['detail'] = detail
+        if file and size:
+            try:
+                received = min(file.stat().st_size, size)
+            except OSError:
+                received = 0
+            steps[current].update(detail=f'{detail} {received / 1e6:.0f} of {size / 1e6:.0f} MB',
+                                  percent=received * 100 // size)
+        return steps
+
     def install(self, stop):
+        self.progress = (0, 'Starting', None, 0)
         self.root.mkdir(parents=True, exist_ok=True)
         with (self.root / '.install-lock').open('a') as lock:
             try:
@@ -100,22 +122,28 @@ class NativeToolchain:
                             raise RequestError(f'The checksum for {file.name} does not match.')
                     return file
 
+                self.progress = (0, 'Downloading', None, 0)
                 mamba = download(MAMBA_URL, MAMBA_HASH)
                 mamba.chmod(0o700)
+                self.progress = (1, 'Downloading and installing packages', None, 0)
                 shutil.rmtree(self.bin.parent, ignore_errors=True)
                 run([mamba, '--no-rc', '--root-prefix', stage / 'mamba', 'create', '--yes',
                      '--prefix', self.bin.parent, '--override-channels', '--platform', 'osx-arm64',
                      '-c', 'https://conda.anaconda.org/conda-forge', *HOST_PACKAGES])
+                self.progress = (2, 'Downloading and installing packages', None, 0)
                 run([self.bin / 'python3', '-m', 'pip', '--isolated', 'install', '--disable-pip-version-check',
                      '--cache-dir', self.root / 'pip', '--index-url', 'https://pypi.org/simple', WEST], env=self.env())
 
-                for version, (sdk_hash, compiler_hash) in SDK_ASSETS.items():
+                for index, (version, (sdk_hash, compiler_hash)) in enumerate(SDK_ASSETS.items(), 3):
                     base = f'{SDK_URL}/v{version}'
                     assets = [(f'zephyr-sdk-{version}_macos-aarch64_minimal.tar.xz', sdk_hash, stage),
                               ('toolchain_macos-aarch64_arm-zephyr-eabi.tar.xz', compiler_hash,
                                stage / self.sdk(version).name)]
                     for name, checksum, destination in assets:
+                        size = COMPILER_SIZES[version] if checksum == compiler_hash else 0
+                        self.progress = (index, 'Downloading', stage / name, size)
                         file = download(f'{base}/{name}', checksum)
+                        self.progress = (index, 'Extracting', None, 0)
                         with tarfile.open(file) as archive:
                             archive.extractall(destination, filter='data')
                         file.unlink()
@@ -135,6 +163,7 @@ class MacBuilds(DesktopBuilds):
         self.zephyr_cache.mkdir(exist_ok=True)
         self.installation = None
         self.install_error = ''
+        self.install_started = 0
 
     def environment(self, backend='docker'):
         if backend == 'docker':
@@ -142,7 +171,8 @@ class MacBuilds(DesktopBuilds):
         if (platform.system(), platform.machine()) != ('Darwin', 'arm64'):
             return {'state': 'unsupported', 'message': 'Native builds require an Apple Silicon Mac.'}
         if self.installation and not self.installation.done():
-            return {'state': 'installing', 'message': 'Downloading and installing the macOS build tools…'}
+            return {'state': 'installing', 'message': 'Downloading and installing the macOS build tools…',
+                    'steps': self.toolchain.steps(), 'startedAt': self.install_started}
         if self.toolchain.installed():
             return {'state': 'ready', 'message': 'The macOS build tools are ready.'}
         return {'state': 'tools_missing', 'message': self.install_error or
@@ -151,6 +181,7 @@ class MacBuilds(DesktopBuilds):
     def prepare_native(self):
         if self.environment('native')['state'] == 'tools_missing':
             self.install_error = ''
+            self.install_started = time.time()
             self.installation = self.executor.submit(self.install_native_tools)
         return self.environment('native')
 

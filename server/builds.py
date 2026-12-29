@@ -3,6 +3,7 @@ from copy import deepcopy
 import hashlib
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import signal
@@ -51,6 +52,35 @@ def command(args, cwd, log, timeout, extra_env=None, *, stop=None):
             raise
         if code:
             raise RequestError(f'{args[0]} exited with status {code}. See the build log.')
+
+
+def build_steps(job, log):
+    """Describe a queued or running job from its record and build log."""
+    current = re.split(r'^\$ ', log, flags=re.M)[-1]
+    rows = job['targets']
+    preparing = job['state'] == 'running' and all(row['state'] == 'queued' for row in rows)
+    first = {'label': 'Prepare ZMK sources',
+             'state': 'active' if preparing else 'pending' if job['state'] == 'queued' else 'done'}
+    if preparing:
+        repositories = re.findall(r'^=== updating (\S+)', current, re.M)
+        if repositories:
+            first['detail'] = f'Fetching {repositories[-1]} · repository {len(repositories)}'
+        elif ' -m pip ' in current.partition('\n')[0]:
+            first['detail'] = 'Installing Python packages'
+        else:
+            first['detail'] = 'Setting up the workspace'
+    steps = [first]
+    for row in rows:
+        state = {'queued': 'pending', 'running': 'active', 'succeeded': 'done'}.get(row['state'], 'failed')
+        step = {'label': ' · '.join(filter(None, (row['side'].capitalize(), row['shield'] or row['board']))), 'state': state}
+        if state == 'active':
+            step['detail'] = 'Configuring'
+            counts = re.findall(r'^\[(\d+)/(\d+)\]', current, re.M)
+            if counts and current.startswith('west build') and int(counts[-1][1]):
+                done, total = map(int, counts[-1])
+                step.update(detail=f'Compiling {done} of {total}', percent=min(100, done * 100 // total))
+        steps.append(step)
+    return steps
 
 
 def manifest_hash(config):
@@ -131,7 +161,7 @@ class Builds:
         try:
             copy_source(source, folder / 'source')
             job = {'id': folder.name, 'project': project['id'], 'keymap': relative,
-                   'state': 'queued', 'targets': rows}
+                   'state': 'queued', 'startedAt': time.time(), 'targets': rows}
             if backend:
                 job['backend'] = backend
             write_json(folder / 'job.json', job)
