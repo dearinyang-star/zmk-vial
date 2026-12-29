@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -38,3 +39,20 @@ class PhysicalLayoutTests(unittest.TestCase):
 ''')
             self.assertEqual(len(found), 1)
             self.assertTrue(found[0]['selected'])
+
+    def test_ignores_unrotated_pivots_when_json_repeats_the_devicetree_layout(self):
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)
+            keymap = root / 'test.keymap'
+            (root / 'test-layouts.dtsi').write_text(LAYOUT)
+            keys = [{'x': 2, 'y': 0}, {'x': 0, 'y': 0, 'w': 1.25, 'r': -15, 'rx': 0.5, 'ry': 1}]
+            info = root / 'test.json'
+            info.write_text(json.dumps({'layouts': {'default': {'layout': keys}}}))
+            self.assertEqual([layout['name'] for layout in project_layouts(root, keymap, '')], ['Two positions · Project'])
+            keys[1]['rx'] = 0.75
+            info.write_text(json.dumps({'layouts': {'default': {'layout': keys}}}))
+            self.assertEqual(len(project_layouts(root, keymap, '')), 2)
+            info.unlink()
+            keys[1]['rx'] = 0.5
+            (root / 'test.zmk-vial-layout.json').write_text(json.dumps(keys))
+            self.assertEqual([layout['selected'] for layout in project_layouts(root, keymap, '')], [False, True])
