@@ -29,6 +29,8 @@ SDK_ASSETS = {
 WEST = 'west==1.5.0'
 HOST_PACKAGES = ('python=3.12', 'pip', 'git', 'cmake=3.31', 'ninja', 'gperf', 'dtc')
 
+# nanopb imports pkg_resources, which newer setuptools releases no longer include.
+SETUPTOOLS = 'setuptools<81'
 
 def select_backend(value):
     if value not in ('native', 'docker'):
@@ -184,8 +186,12 @@ class MacBuilds(DesktopBuilds):
 
     def target_environment(self, workspace, zephyr, log, west_env):
         version = sdk_version(zephyr)
-        requirements = zephyr / 'scripts' / 'requirements-base.txt'
-        digest = sha256(requirements.read_bytes() + WEST.encode()).hexdigest()
+        # ZMK Studio targets generate their protocol sources with nanopb.
+        requirements = [file for file in (zephyr / 'scripts' / 'requirements-base.txt',
+                                          workspace / 'modules' / 'lib' / 'nanopb' / 'extra' / 'requirements.txt')
+                        if file.is_file()]
+        packages = [WEST, SETUPTOOLS]
+        digest = sha256(b''.join(file.read_bytes() for file in requirements) + ' '.join(packages).encode()).hexdigest()
         venv = workspace / f'.venv-{digest[:16]}'
         ready = venv / '.ready'
         python = venv / 'bin' / 'python3'
@@ -196,7 +202,7 @@ class MacBuilds(DesktopBuilds):
             self.run_command([self.toolchain.bin / 'python3', '-m', 'venv', venv], workspace, log, 120, west_env)
             self.run_command([python, '-m', 'pip', '--isolated', 'install', '--disable-pip-version-check',
                               '--cache-dir', self.toolchain.root / 'pip', '--index-url', 'https://pypi.org/simple',
-                              WEST, '-r', requirements],
+                              *packages, *(part for file in requirements for part in ('-r', file))],
                              workspace, log, 900, env)
             ready.touch()
         return env
