@@ -1,11 +1,19 @@
 export function createTransport({ invoke, fetcher = globalThis.fetch } = {}) {
+  // Tauri rejects failed commands with a plain string.
+  const run = async (command, params) => {
+    try {
+      return await invoke(command, params);
+    } catch (error) {
+      throw error instanceof Error ? error : new Error(String(error));
+    }
+  };
   return {
     desktop: Boolean(invoke),
-    run: (command, params) => invoke(command, params),
+    run,
     async request(path, method = 'GET', body) {
       let status, result;
       if (invoke) {
-        ({ status, body: result } = await invoke('desktop_request', { method, path, body }));
+        ({ status, body: result } = await run('desktop_request', { method, path, body }));
       } else {
         const response = await fetcher(path, {
           method,

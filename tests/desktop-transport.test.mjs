@@ -28,3 +28,10 @@ test('the web edition keeps its HTTP contract', async () => {
   });
   assert.deepEqual(await transport.request('/api/projects'), {projects: []});
 });
+
+test('native command failures expose a readable message', async () => {
+  const transport = createTransport({ invoke: async () => { throw 'Source link points outside the project'; } });
+  const readable = error => error instanceof Error && error.message === 'Source link points outside the project';
+  await assert.rejects(transport.run('desktop_open_project'), readable);
+  await assert.rejects(transport.request('/api/projects'), readable);
+});
