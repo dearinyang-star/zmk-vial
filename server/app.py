@@ -229,6 +229,7 @@ class Handler(BaseHTTPRequestHandler):
         temp = DATA / 'projects' / f'.import-{uuid4().hex}'
         source = temp / 'source'
         temp.mkdir()
+        skipped = []
         try:
             if kind == 'github':
                 url = body_string(data, 'location').strip()
@@ -253,7 +254,7 @@ class Handler(BaseHTTPRequestHandler):
                 # Copy through the same source checks as a mounted project.
                 clone = temp / 'clone'
                 source.rename(clone)
-                copy_source(clone, source)
+                skipped = copy_source(clone, source)
                 shutil.rmtree(clone)
                 metadata = {'name': match[2], 'kind': kind, 'location': repository, 'ref': ref}
             elif kind == 'local':
@@ -267,7 +268,7 @@ class Handler(BaseHTTPRequestHandler):
                     relative = origin.name
                 if not origin.is_dir():
                     raise RequestError('The mounted project folder was not found.', 404)
-                copy_source(origin, source)
+                skipped = copy_source(origin, source)
                 metadata = {'name': origin.name if origin != SOURCES else os.environ.get('ZMK_SOURCE_NAME', 'Mounted project'),
                             'kind': kind, 'location': relative}
             elif kind == 'standalone':
@@ -292,7 +293,7 @@ class Handler(BaseHTTPRequestHandler):
             final = DATA / 'projects' / uuid4().hex
             temp.rename(final)
             project['id'] = final.name
-            return project
+            return {**project, 'skippedLinks': skipped}
         finally:
             shutil.rmtree(temp, ignore_errors=True)
 

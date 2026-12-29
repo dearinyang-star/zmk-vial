@@ -51,6 +51,25 @@ class DesktopServiceTests(unittest.TestCase):
             self.assertEqual(result['body']['keymaps'], ['sample.keymap'])
             self.assertEqual((source / 'sample.keymap').read_text(encoding='utf-8'), KEYMAP)
 
+    def test_import_skips_broken_external_links_and_rejects_live_ones(self):
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / 'project'
+            (source / 'docs').mkdir(parents=True)
+            (source / 'sample.keymap').write_text(KEYMAP, encoding='utf-8')
+            (source / 'docs' / 'README.md').symlink_to('/nonexistent/zmk/README.md')
+            request = {'id': 1, 'method': 'POST', 'path': '/api/projects',
+                       'folder': str(source), 'body': {'kind': 'local'}}
+            result, = self.request(request)
+            self.assertEqual(result['status'], 201)
+            self.assertEqual(result['body']['skippedLinks'], ['docs/README.md'])
+            self.assertTrue((source / 'docs' / 'README.md').is_symlink())
+            outside = Path(directory) / 'outside.conf'
+            outside.write_text('private')
+            (source / 'live.conf').symlink_to(outside)
+            result, = self.request(request)
+            self.assertEqual(result['status'], 400)
+            self.assertIn('live.conf', result['body']['error'])
+
     def test_opens_keymaps_with_korean_filename_and_spaces(self):
         result, = self.request({'id': 1, 'method': 'POST', 'path': '/api/projects',
                                 'body': {'kind': 'standalone', 'name': '새 키맵.keymap', 'source': KEYMAP}})

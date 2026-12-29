@@ -73,7 +73,9 @@ def read_json(path):
 
 
 def copy_source(source, destination):
+    """Copy a project and return the broken external links that were left out."""
     absolute_links = []
+    skipped = []
 
     def ignore(folder, names):
         excluded = set(IGNORE(folder, names))
@@ -82,6 +84,10 @@ def copy_source(source, destination):
             if entry.is_symlink():
                 resolved = entry.resolve()
                 if not resolved.is_relative_to(source.resolve()):
+                    if not entry.exists():
+                        skipped.append(str(entry.relative_to(source)))
+                        excluded.add(name)
+                        continue
                     raise RequestError(f'Source link points outside the project: {entry.relative_to(source)}')
                 if entry.readlink().is_absolute():
                     absolute_links.append((entry.relative_to(source), resolved.relative_to(source.resolve())))
@@ -94,6 +100,7 @@ def copy_source(source, destination):
         path = destination / link
         path.unlink()
         path.symlink_to(os.path.relpath(destination / target, path.parent))
+    return sorted(skipped)
 
 
 def config_dir(source):

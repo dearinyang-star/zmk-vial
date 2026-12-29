@@ -38,6 +38,12 @@ const keyboardRows = { QWERTY: ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'],
   'Colemak-DH': ['QWFPBJLUY;', 'ARSTGMNEIO', 'ZXCDVKH'] };
 
 const platform = createTransport({ invoke: globalThis.__TAURI__?.core?.invoke });
+
+function importNotice({ skippedLinks = [] }) {
+  if (!skippedLinks.length) return '';
+  const more = skippedLinks.length > 3 ? ` and ${skippedLinks.length - 3} more` : '';
+  return `Project imported without broken links: ${skippedLinks.slice(0, 3).join(', ')}${more}.`;
+}
 const { request } = platform;
 
 function displayBinding(binding, custom, layers) {
@@ -330,7 +336,7 @@ class App extends Component {
   async importProject(kind, location, ref = '') {
     const project = await request(endpoint, 'POST', { kind, location, ref });
     await this.openProject(project.id);
-    this.setState(({ projects }) => ({ projects: [...projects, project], location: '', ref: '' }));
+    this.setState(({ projects }) => ({ projects: [...projects, project], location: '', ref: '', notice: importNotice(project) }));
   }
 
   async openBuildImport() {
@@ -685,7 +691,7 @@ class App extends Component {
     const project = await platform.run('desktop_open_project');
     if (project) {
       await this.openProject(project.id);
-      this.setState(({ projects }) => ({ projects: [...projects, project] }));
+      this.setState(({ projects }) => ({ projects: [...projects, project], notice: importNotice(project) }));
     }
   }
 
