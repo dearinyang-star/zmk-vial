@@ -136,8 +136,8 @@ main > .error { position: sticky; top: 8px; z-index: 5; }
 .editor-grid { grid-template-columns: minmax(0, 1fr) minmax(240px, 340px); }
 .build-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
 .custom-behaviors { display: grid; grid-template-columns: minmax(0, 1fr) minmax(235px, 295px); gap: 16px; align-items: start; }
-/* In two-panel layouts only the right panel keeps its outline. */
-:is(.editor-grid, .build-grid, .custom-behaviors, .combo-editor) > .panel:first-child { border-color: transparent; }
+/* In two-panel layouts only the right panel is drawn as a box. */
+:is(.editor-grid, .build-grid, .custom-behaviors, .combo-editor) > .panel:first-child { border-color: transparent; background: none; }
 .behavior-fields { display: grid; gap: 12px; min-width: 0; }
 fieldset.behavior-fields { margin: 16px 0 0; padding: 0; border: 0; }
 .behavior-fields h3 { margin: 0; font-size: .96rem; font-weight: 650; }
