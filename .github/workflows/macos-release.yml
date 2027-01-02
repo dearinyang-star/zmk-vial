@@ -2,7 +2,7 @@ name: macOS Release
 
 on:
   push:
-    branches: [macos]
+    tags: ['v*']
 
 permissions:
   contents: read
@@ -83,9 +83,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="macos-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$tag" "$APP_ARCHIVE" \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "macOS (Apple Silicon) ${GITHUB_SHA:0:7}" \
+          gh release create "$GITHUB_REF_NAME" "$APP_ARCHIVE" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "macOS (Apple Silicon) $GITHUB_REF_NAME" \
             --prerelease --latest=false \
             --notes "Apple Silicon build from $GITHUB_SHA. Apple Developer ID signing and notarization are not included."

@@ -4,9 +4,9 @@ Docker에서 ZMK 스플릿 키보드용 키맵을 편집하고 좌우 펌웨어�
 
 ## macOS 앱
 
-`macos` 브랜치의 Rust/Tauri 앱은 **편집·검사와 Apple Silicon용 네이티브 빌드 환경 설치**를 지원합니다. **Build**에서 macOS 또는 Docker 빌드 환경을 선택할 수 있습니다.
+Rust/Tauri 앱은 **편집·검사와 Apple Silicon용 네이티브 빌드 환경 설치**를 지원합니다. **Build**에서 macOS 또는 Docker 빌드 환경을 선택할 수 있습니다.
 
-`macos` 브랜치에 푸시하면 GitHub Actions가 Apple Silicon용 앱을 빌드합니다. 빌드가 성공하면 [GitHub Releases](https://github.com/dearinyang-star/zmk-vial/releases)의 사전 릴리스에 `ZMK-Keymap-Builder-macos-arm64.zip`이 올라갑니다. ZIP을 풀면 `.app`이 나오며, 이 빌드에는 Apple Developer ID 서명과 공증이 적용되지 않습니다.
+`v`로 시작하는 버전 태그를 푸시하면 GitHub Actions가 Apple Silicon용 앱을 빌드합니다(예: `git tag v0.1.0 && git push origin v0.1.0`). 브랜치 푸시로는 릴리스하지 않습니다. 빌드가 성공하면 [GitHub Releases](https://github.com/dearinyang-star/zmk-vial/releases)의 사전 릴리스에 `ZMK-Keymap-Builder-macos-arm64.zip`이 올라갑니다. ZIP을 풀면 `.app`이 나오며, 이 빌드에는 Apple Developer ID 서명과 공증이 적용되지 않습니다.
 
 Apple Silicon Mac에서 Xcode Command Line Tools, Rust, Python 3.12, Node.js를 준비합니다. 앱을 빌드하고 Finder에서 열려면 저장소에서 다음을 실행합니다.
 

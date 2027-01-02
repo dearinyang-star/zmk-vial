@@ -2,7 +2,7 @@
 
 ## 목표와 기준
 
-`macos` 브랜치는 `main`의 `e0ad842`에서 시작합니다. 기존 `main` 작업 트리에 있는 2차 사용성 개선과 부분 시각 편집은 브랜치 생성 시점에 미커밋 상태입니다. 해당 변경이 별도 커밋이 되면 macOS 브랜치에 통합하고, 그 버전을 기능 동등성 검증의 기준으로 삼습니다.
+macOS 앱은 `macos` 브랜치에서 개발한 뒤 2027-01-02에 `main`으로 통합했습니다. 웹 버전과 macOS 앱은 `main`의 같은 `server/`와 `web/` 코드를 사용합니다.
 
 macOS 사용자는 Finder에서 앱을 열고, 기존 웹판과 같은 **Keymap**, **Custom behaviors**, **Properties**, **Source**, **Build** 화면을 이용합니다. 첫 대상은 Apple Silicon입니다. Intel Mac과 최저 macOS 버전은 실제 WebKit, Python 배포물, 펌웨어 도구 검증 뒤에 결정합니다. 편집과 검사에는 Docker가 필요하지 않으며, 펌웨어 생성은 선택한 빌드 환경에서 수행합니다.
 
