@@ -152,7 +152,7 @@ class App extends Component {
     }
   };
   undoShortcut = (event) => {
-    if (!platform.desktop || event.defaultPrevented || event.repeat || event.shiftKey || event.altKey ||
+    if (event.defaultPrevented || event.repeat || event.shiftKey || event.altKey ||
       !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'z' || this.state.tab !== 'keys' ||
       event.target?.closest?.('input, textarea, select, [contenteditable]')) return;
     const { project, file, model } = this.state;
@@ -1345,7 +1345,7 @@ class App extends Component {
             ...[['keys', 'Keymap'], ['behaviors', 'Custom behaviors'], ['properties', 'Properties'], ['source', 'Source'], ['build', 'Build']].map(([id, name]) =>
               el('button', { 'aria-pressed': tab === id, disabled: busy, onClick: () => this.setState({ tab: id }) }, name)),
             model && (tab === 'keys' || tab === 'source') && el('button', { disabled: busy || undo?.revision !== model.revision,
-              'aria-keyshortcuts': platform.desktop && tab === 'keys' ? 'Meta+Z Control+Z' : undefined,
+              'aria-keyshortcuts': tab === 'keys' ? 'Meta+Z Control+Z' : undefined,
               onClick: () => this.run(() => this.undoSource()) }, 'Undo'),
             el('span', { role: 'status' }, [this.changed() && 'Unsaved source changes', notice].filter(Boolean).join(' · '))),
           tab === 'keys' ? this.keyEditor() : tab === 'behaviors' ? this.customBehaviorWorkspace()
