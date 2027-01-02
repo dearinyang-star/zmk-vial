@@ -188,7 +188,7 @@ class UsabilityRegressions(unittest.TestCase):
             project = Path(directory).resolve()
             (project / 'source').mkdir()
             path = project / 'source' / 'corne.keymap'
-            path.write_text(source)
+            path.write_text(source, encoding='utf-8', newline='')
             handler = Handler.__new__(Handler)
             request = {'action': 'binding', 'layer': 2, 'key': 0, 'revision': keymap_data(path)['revision']}
             with self.assertRaisesRegex(ValueError, 'named layer'):

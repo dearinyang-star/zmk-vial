@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,6 +9,7 @@ from projects import RequestError, read_json
 KEYMAP = '/ { keymap { compatible = "zmk,keymap"; base { bindings = <&kp A>; }; }; };'
 
 
+@unittest.skipIf(os.name == 'nt', 'The fake docker command is a shell script.')
 class ContainerBuildTests(unittest.TestCase):
     def test_setup_only_becomes_ready_when_the_worker_can_start(self):
         with tempfile.TemporaryDirectory() as temp:

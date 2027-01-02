@@ -20,11 +20,11 @@ class DesktopServiceTests(unittest.TestCase):
                 project = Path(directory) / 'projects' / ('a' * 32)
                 (project / 'source').mkdir(parents=True)
                 (project / 'project.json').write_text('{"name":"Sample","kind":"standalone"}')
-                (project / 'source' / 'sample.keymap').write_text(KEYMAP)
+                (project / 'source' / 'sample.keymap').write_text(KEYMAP, newline='')
             process = subprocess.run(
                 [sys.executable, str(ROOT / 'server' / 'desktop_service.py'), '--data', directory],
-                input=''.join(json.dumps(request) + '\n' for request in requests),
-                text=True, capture_output=True, timeout=10, check=True,
+                input=''.join(json.dumps(request, ensure_ascii=False) + '\n' for request in requests),
+                encoding='utf-8', capture_output=True, timeout=10, check=True,
                 env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'},
             )
             return [json.loads(line) for line in process.stdout.splitlines()]

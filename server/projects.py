@@ -6,7 +6,9 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import tempfile
+import time
 
 import yaml
 from ruamel.yaml import YAML
@@ -58,10 +60,32 @@ def atomic_write(path, content):
         temporary = Path(stream.name)
         try:
             stream.write(content)
-            stream.flush()
-            temporary.replace(path)
+            # Windows cannot rename an open file.
+            stream.close()
+            replace(temporary, path)
         finally:
+            stream.close()
             temporary.unlink(missing_ok=True)
+
+
+def replace(temporary, path):
+    for delay in (0.05, 0.1, 0.2, 0.4):
+        try:
+            temporary.replace(path)
+            return
+        except PermissionError:
+            # Windows refuses while another reader has the destination open.
+            time.sleep(delay)
+    temporary.replace(path)
+
+
+def remove_tree(path):
+    def writable(function, name, _error):
+        # Git marks its object files read-only, which blocks deletion on Windows.
+        os.chmod(name, stat.S_IWRITE)
+        function(name)
+
+    shutil.rmtree(path, onexc=writable)
 
 
 def write_json(path, value):
@@ -85,7 +109,7 @@ def copy_source(source, destination):
                 resolved = entry.resolve()
                 if not resolved.is_relative_to(source.resolve()):
                     if not entry.exists():
-                        skipped.append(str(entry.relative_to(source)))
+                        skipped.append(entry.relative_to(source).as_posix())
                         excluded.add(name)
                         continue
                     raise RequestError(f'Source link points outside the project: {entry.relative_to(source)}')
@@ -296,7 +320,7 @@ def target(row, index):
 
 def keymap_files(source):
     config = config_dir(source)
-    return sorted(str(file.relative_to(source)) for file in config.rglob('*.keymap')
+    return sorted(file.relative_to(source).as_posix() for file in config.rglob('*.keymap')
                   if file.is_file() and file.resolve().is_relative_to(source.resolve()))
 
 

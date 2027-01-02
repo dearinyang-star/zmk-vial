@@ -80,6 +80,12 @@ fn call(app: &AppHandle, message: Value) -> Result<Value, String> {
                 std::env::join_paths(paths).map_err(|e| e.to_string())?,
             );
         }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
         *instance = Some(Service::start(command)?);
     }
     let result = instance.as_mut().unwrap().request(message);
@@ -268,6 +274,13 @@ fn request_quit(app: &AppHandle) {
     std::thread::spawn(move || {
         let quit = quit_warning(&app).is_none_or(|warning| {
             const QUIT: &str = "Quit Anyway";
+            const CANCEL: &str = "Cancel";
+            // Windows reports Esc and the close button as the second button.
+            let (first, second) = if cfg!(windows) {
+                (QUIT, CANCEL)
+            } else {
+                (CANCEL, QUIT)
+            };
             let mut dialog = app.dialog().message(warning);
             if let Some(window) = app.get_webview_window("main") {
                 dialog = dialog.parent(&window);
@@ -276,8 +289,8 @@ fn request_quit(app: &AppHandle) {
                 .title("Quit ZMK Keymap Builder?")
                 .kind(MessageDialogKind::Warning)
                 .buttons(MessageDialogButtons::OkCancelCustom(
-                    "Cancel".into(),
-                    QUIT.into(),
+                    first.into(),
+                    second.into(),
                 ))
                 .blocking_show_with_result()
                 == MessageDialogResult::Custom(QUIT.into())

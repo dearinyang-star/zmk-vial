@@ -47,7 +47,8 @@ class DesktopBuilds(Builds):
             raise RequestError('The app bundle is missing its build environment. Reinstall the app.')
         try:
             result = subprocess.run([self.docker, 'build', '-t', self.image, str(context)], stdin=subprocess.DEVNULL,
-                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=900)
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace',
+                                    timeout=900)
         except (OSError, subprocess.SubprocessError) as error:
             raise RequestError(f'Could not prepare the ZMK build environment: {error}') from error
         if result.returncode:

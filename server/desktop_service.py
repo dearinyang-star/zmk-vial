@@ -62,6 +62,8 @@ def dispatch(message):
 
 
 def serve():
+    # The app sends UTF-8; Windows would otherwise decode it with the system code page.
+    sys.stdin.reconfigure(encoding='utf-8')
     for line in sys.stdin:
         identifier = None
         try:

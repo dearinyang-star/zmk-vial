@@ -1,5 +1,4 @@
 """Install and run the Apple Silicon ZMK cross-toolchain in an app-owned cache."""
-import fcntl
 from hashlib import file_digest, sha256
 import os
 from pathlib import Path
@@ -97,6 +96,8 @@ class NativeToolchain:
         return steps
 
     def install(self, stop):
+        import fcntl  # Not available on Windows, where only Docker builds run.
+
         self.progress = (0, 'Starting', None, 0)
         self.root.mkdir(parents=True, exist_ok=True)
         with (self.root / '.install-lock').open('a') as lock:

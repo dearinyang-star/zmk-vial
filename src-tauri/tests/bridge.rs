@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 use serde_json::json;
 use std::process::Command;
 use zmk_keymap_builder::bridge::Service;

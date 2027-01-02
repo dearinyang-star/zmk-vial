@@ -137,7 +137,7 @@ class App extends Component {
     layoutChoice: 'auto', catalogOpen: false, catalogLayout: 'corne42', resetBoard: null,
     assignment: null, pendingBehavior: null, quickAssign: false, quickLayout: 'QWERTY', importText: '',
     bulkMode: false, bulkKeys: [], keepTap: false, replaceTap: false, showCombos: false,
-    buildBackend: 'native', buildEnvironment: null, checkingEnvironment: false,
+    buildBackend: 'native', buildEnvironment: null, checkingEnvironment: false, nativeBuilds: true,
   };
   linkedFiles = new Map();
   undoHistory = new Map();
@@ -734,7 +734,7 @@ class App extends Component {
   }
 
   importForm() {
-    const { busy, location, sourceKind, ref, localMounted, importText, buildBackend, buildEnvironment } = this.state;
+    const { busy, location, sourceKind, ref, localMounted, importText, buildBackend, buildEnvironment, nativeBuilds } = this.state;
     const nativeSetup = buildBackend === 'native' ? buildEnvironment : null;
     return el('form', { class: 'import-card panel', onSubmit: (event) => {
       event.preventDefault();
@@ -768,10 +768,10 @@ class App extends Component {
       busy ? 'Opening…' : sourceKind === 'local' && platform.desktop ? 'Choose project folder…' : 'Import project'),
       (platform.desktop || window.showOpenFilePicker) && el('button', { type: 'button', disabled: busy,
         onClick: () => this.run(() => this.openLocalFile()) }, 'Open local keymap')),
-    platform.desktop && sourceKind === 'github' && nativeSetup?.state !== 'ready' && el('div', { class: 'build-route' },
+    platform.desktop && nativeBuilds && sourceKind === 'github' && nativeSetup?.state !== 'ready' && el('div', { class: 'build-route' },
       nativeSetup?.steps ? progressView('Installing build tools', nativeSetup.steps, nativeSetup.startedAt)
         : el('p', { class: 'hint', role: 'status' }, nativeSetup?.message || 'Install the macOS build tools to use the app’s Git.'),
-      !['installing', 'unsupported'].includes(nativeSetup?.state) && el('button', { type: 'button', disabled: busy,
+      nativeSetup?.state !== 'installing' && el('button', { type: 'button', disabled: busy,
         onClick: () => this.prepareBuildEnvironment('native') }, 'Install build tools')),
     el('div', { class: 'build-route' }, el('p', { class: 'hint', id: 'demo-help' },
       'The Corne demo is for practicing keymap editing. For firmware and board settings, open a ZMK project.'),
@@ -1171,6 +1171,10 @@ class App extends Component {
     }
     this.checkingBackend = false;
     if (backend !== this.state.buildBackend) return this.checkBuildEnvironment();
+    if (next.state === 'unsupported') {
+      this.setState({ nativeBuilds: false, buildBackend: 'docker' }, () => this.checkBuildEnvironment());
+      return;
+    }
     const installed = this.state.buildEnvironment?.state === 'installing' && next.state === 'ready';
     this.setState({ buildEnvironment: next, checkingEnvironment: false,
       ...(installed ? { notice: 'Build tools installed. You can build firmware now.' } : {}) });
@@ -1183,7 +1187,7 @@ class App extends Component {
 
   buildEditor() {
     const { project, targets, manual, jobs, jobId, log, logsOpen, busy, file, workspaceMounted,
-      refresh, resetBoard, buildBackend, buildEnvironment, checkingEnvironment } = this.state;
+      refresh, resetBoard, buildBackend, buildEnvironment, checkingEnvironment, nativeBuilds } = this.state;
     const job = jobs.find((item) => item.id === jobId);
     const active = jobs.some(busyBuild);
     if (!project.hasManifest && !workspaceMounted) {
@@ -1206,7 +1210,7 @@ class App extends Component {
       el('section', { class: 'panel' },
         el('h2', null, 'Build targets'),
         platform.desktop && el('div', { class: 'build-route' },
-          el('label', null, 'Build environment', el('select', { value: buildBackend, disabled: busy || checkingEnvironment,
+          nativeBuilds && el('label', null, 'Build environment', el('select', { value: buildBackend, disabled: busy || checkingEnvironment,
             onChange: (event) => this.setState({ buildBackend: event.target.value, buildEnvironment: null },
               () => this.checkBuildEnvironment()) },
           el('option', { value: 'native' }, 'macOS (native)'), el('option', { value: 'docker' }, 'Docker'))),

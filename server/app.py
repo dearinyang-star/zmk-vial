@@ -24,7 +24,7 @@ from keymap import add_layer, binding_parts, binding_problem, binding_value, che
 from projects import (GITHUB, MAX_KEYMAP, RequestError, add_matrix_target, add_reset_target, atomic_write, config_dir,
                       enable_config_options, feature_config_names, target,
                       copy_source, keymap_data, keymap_path, matrix_file, project_data, read_json,
-                      mounted_build_projects, remove_reset_target, safe_path, write_json)
+                      mounted_build_projects, remove_reset_target, remove_tree, safe_path, write_json)
 from source_syntax import check_source
 
 DATA = Path(os.environ.get('ZMK_DATA', '/data')).resolve()
@@ -177,7 +177,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not options:
                         raise RequestError('This keymap does not request any of the supported features.')
                     enable_config_options(source, name, options)
-                    return {'file': str((config_dir(source) / name).relative_to(source)), 'options': options}, 200
+                    return {'file': (config_dir(source) / name).relative_to(source).as_posix(), 'options': options}, 200
             if match[2] == 'keymap/validate' and method == 'POST':
                 relative = query.get('file', [''])[0]
                 root = folder / 'source'
@@ -243,14 +243,16 @@ class Handler(BaseHTTPRequestHandler):
                 ref = data.get('ref', '').strip() if isinstance(data.get('ref', ''), str) else ''
                 if ref and not re.fullmatch(r'[A-Za-z0-9_][\w./-]{0,199}', ref, flags=re.ASCII):
                     raise RequestError('Enter a GitHub branch or tag.')
-                cmd = ['git', 'clone', '--depth', '1']
+                cmd = ['git', 'clone', '--depth', '1', '--config', 'core.autocrlf=false']
                 if ref:
                     cmd.extend(['--branch', ref])
                 repository = '/'.join(match.groups())
                 cmd.extend(['--', f'https://github.com/{repository}.git', str(source)])
                 try:
                     subprocess.run(cmd, check=True, env={**os.environ, 'GIT_TERMINAL_PROMPT': '0', **self.git_environment()},
-                                   capture_output=True, text=True, timeout=300)
+                                   capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=300)
+                except FileNotFoundError:
+                    raise RequestError('Git was not found. Install Git, restart the app, then import the project again.') from None
                 except subprocess.CalledProcessError as error:
                     raise RequestError(f'GitHub import failed: {error.stderr.strip()[-800:]}') from None
                 except subprocess.TimeoutExpired:
@@ -259,7 +261,7 @@ class Handler(BaseHTTPRequestHandler):
                 clone = temp / 'clone'
                 source.rename(clone)
                 skipped = copy_source(clone, source)
-                shutil.rmtree(clone)
+                remove_tree(clone)
                 metadata = {'name': match[2], 'kind': kind, 'location': repository, 'ref': ref}
             elif kind == 'local':
                 if chosen_folder is None:
@@ -448,7 +450,7 @@ class Handler(BaseHTTPRequestHandler):
                 if warnings and data.get('acceptWarnings') is not True:
                     raise ConfirmKeymap(warnings[:15])
             atomic_write(path, content)
-            return {'file': str(path.relative_to(source)), **keymap_data(path, source),
+            return {'file': path.relative_to(source).as_posix(), **keymap_data(path, source),
                     'validationWarnings': warnings[:15] if action is None else []}
 
     def git_environment(self):
