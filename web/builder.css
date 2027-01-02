@@ -72,7 +72,7 @@ code, pre, textarea, .layer-index, .position { font-family: ui-monospace, SFMono
 .subtitle, .hint { color: var(--muted); font-size: .87rem; line-height: 1.5; }
 .subtitle { margin-top: 2px; }
 main { max-width: 1500px; margin: auto; padding: 16px clamp(16px, 4vw, 56px) 56px; }
-.panel { background: var(--panel); border: 1px solid #303a44; border-radius: 12px; padding: 20px; min-width: 0; }
+.panel { border: 1px solid transparent; border-radius: 12px; padding: 20px; min-width: 0; }
 .panel h2 + .hint { margin-top: 6px; }
 .import-card { display: grid; gap: 16px; max-width: 490px; margin: clamp(15px, 8vh, 78px) auto 0; padding: 28px; }
 .import-card h2 { font-size: 1.42rem; }
@@ -137,7 +137,8 @@ main > .error { position: sticky; top: 8px; z-index: 5; }
 .build-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
 .custom-behaviors { display: grid; grid-template-columns: minmax(0, 1fr) minmax(235px, 295px); gap: 16px; align-items: start; }
 /* In two-panel layouts only the right panel is drawn as a box. */
-:is(.editor-grid, .build-grid, .custom-behaviors, .combo-editor) > .panel:first-child { border-inline: 0; border-color: transparent; padding-inline: 0; background: none; }
+:is(.editor-grid, .build-grid, .custom-behaviors, .combo-editor) > .panel:first-child { border-inline: 0; padding-inline: 0; }
+:is(.editor-grid, .build-grid, .custom-behaviors, .combo-editor) > .panel + .panel { background: var(--panel); border-color: #303a44; }
 .behavior-fields { display: grid; gap: 12px; min-width: 0; }
 fieldset.behavior-fields { margin: 16px 0 0; padding: 0; border: 0; }
 .behavior-fields h3 { margin: 0; font-size: .96rem; font-weight: 650; }
