@@ -116,7 +116,8 @@ main { max-width: 1500px; margin: auto; padding: 16px clamp(16px, 4vw, 56px) 56p
 .tab-bar button { border-color: transparent; }
 .tab-bar .undo { border-color: var(--line); }
 .tab-bar [role="status"] { flex: 1 1 0; min-width: 0; text-align: right; overflow-wrap: anywhere; color: var(--muted); font-size: .85rem; }
-.behavior-nav { margin-bottom: 14px; }
+/* Lines up with the content of the other tabs: panel border plus padding. */
+.behavior-nav { margin-bottom: 14px; padding-top: 21px; }
 .layer-tools { display: grid; gap: 12px; margin-top: 16px; }
 .layer-tools-grid { display: grid; gap: 12px; }
 .layer-tools-row { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-block: 8px; }
@@ -350,6 +351,7 @@ fieldset.behavior-fields { margin: 16px 0 0; padding: 0; border: 0; }
 @media (max-width: 550px) {
   .header, .section-top, .project-bar { flex-wrap: wrap; }
   .panel { padding: 12px; }
+  .behavior-nav { padding-top: 13px; }
   .behavior-types button { padding: 7px 6px; }
   .behavior-types span { font-size: .74rem; }
   .behavior-sequence, .behavior-picker { padding: 8px; }
