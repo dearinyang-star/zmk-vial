@@ -1,6 +1,6 @@
 [package]
 name = "zmk-keymap-builder"
-version = "0.1.1"
+version = "0.1.2"
 description = "ZMK Keymap Builder desktop app"
 edition = "2021"
 license = "Apache-2.0"
