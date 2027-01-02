@@ -1,4 +1,5 @@
 import { Component, h } from '/vendor/preact.module.js';
+import { matchesKeycode } from '/binding-tools.js';
 import { keycodeDescription } from '/zmk-keycodes.js';
 
 export const behaviorNames = { macro: 'Macro', 'hold-tap': 'Hold-Tap', 'auto-shift': 'Auto Shift' };
@@ -39,8 +40,7 @@ export class KeyPicker extends Component {
   render({ groups, value, disabled, onPick, direct = true }, { group, query }) {
     const term = query.trim().toLowerCase();
     const keys = term
-      ? [...new Set(Object.values(groups).flat())].filter((code) => [code, keyName(code), keycodeDescription(code)]
-        .some((name) => name.toLowerCase().includes(term)))
+      ? [...new Set(Object.values(groups).flat())].filter((code) => matchesKeycode(code, term))
       : groups[group];
     return h('div', { class: 'behavior-picker' },
       h('label', { class: 'behavior-search' }, 'Find a key',

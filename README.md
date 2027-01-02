@@ -73,7 +73,7 @@ docker logs vial-web
 
 1. **Keymap**에서 파일·레이어·키를 고른 뒤 ZMK 바인딩을 입력하거나 목록에서 선택하고 **Apply binding**을 누릅니다. **New keymap**에서 키 위치 개수를 지정하면 편집할 기본 레이어를 생성합니다.
 2. **Source**에서 소스를 직접 수정하거나 **Load .keymap**으로 UTF-8 파일을 불러옵니다. **Check syntax**로 초안을 검사하고, **Check & apply**로 검사에 통과한 소스를 저장해 키맵 화면에 반영합니다. 오류 위치를 누르면 소스의 해당 위치로 이동합니다. include, 매크로 전개, 동작 이름 등은 펌웨어 빌드에서 확인합니다.
-3. **Build**에서 좌우 대상을 확인하고 **Build firmware**를 누릅니다. 대상은 저장소 루트의 `build.yaml` 또는 `build.yml`에서 읽으며, 보드와 실드를 직접 추가할 수도 있습니다. **Settings reset board**를 선택한 뒤 **Add reset firmware**를 누르면 프로젝트 사본의 빌드 설정에 `settings_reset`이 추가됩니다. 초기화 펌웨어가 필요할 때 목록에서 해당 대상을 체크합니다. 설정 파일은 **Download build.yaml** 또는 **Download build.yml**로 받을 수 있습니다.
+3. **Build**에서 좌우 대상을 확인하고 **Build firmware**를 누릅니다. 대상은 저장소 루트의 `build.yaml` 또는 `build.yml`에서 읽으며, **Add a target or settings reset**을 펼쳐 보드와 실드를 직접 추가할 수도 있습니다. 같은 곳에서 **Settings reset board**를 선택한 뒤 **Add reset firmware**를 누르면 프로젝트 사본의 빌드 설정에 `settings_reset`이 추가됩니다. 초기화 펌웨어가 필요할 때 목록에서 해당 대상을 체크합니다. 설정 파일은 **Download build.yaml** 또는 **Download build.yml**로 받을 수 있습니다.
 4. 완료된 대상의 펌웨어를 개별 다운로드합니다. 호스트 출력 폴더를 지정했다면 그 안의 빌드 ID 하위 폴더에도 복사됩니다.
 
 표준 구성의 `config/west.yml` 또는 루트 `west.yml`로 ZMK 의존성을 가져옵니다. 브랜치가 이동해 의존성을 다시 받아야 할 때는 **Refresh west dependencies**를 선택합니다.
@@ -106,7 +106,7 @@ docker logs vial-web
 - **Keymap → Quick assign**을 켜면 키를 선택한 뒤 타이핑하거나 팔레트에서 골라 다음 키까지 연속으로 지정할 수 있습니다. **Compose a ZMK binding**에서는 보조키, Bluetooth, 조명, 마우스 명령을 고를 수 있습니다. 프로젝트에 있는 `keys_<locale>.h`를 키맵에 포함하면 해당 키코드가 팔레트에 나타납니다.
 - **Keymap**에서 ⌘Z 또는 Ctrl+Z로 마지막 키맵 저장을 되돌립니다. 입력창 안에서는 글자 편집만 취소합니다.
 - **Keymap**에서 같은 레이어의 키를 ⌘ 또는 Ctrl을 누른 채 클릭해 선택에 추가하거나 해제합니다. **Apply binding to selection**으로 선택한 키에 한 번에 지정합니다. Hold-Tap이나 Auto Shift를 지정할 때 **Keep each key’s tap keycode**를 켜면 각 키의 기존 탭 키코드를 유지합니다. Hold-Tap 계열 키만 골랐다면 **Selected key properties**에서 입력한 타이밍 옵션만 일괄 적용하거나 선택한 키의 개별 옵션을 기본값으로 돌릴 수 있습니다.
-- **Import layout JSON**에 QMK `info.json` 또는 키 배열 JSON을 불러옵니다. **Source → Format bindings**는 물리 레이아웃이나 행당 키 개수에 따라 정렬합니다. **Manage binding includes**에서 알려진 명령 헤더를 정리하며, 직접 작성한 헤더 행은 보존합니다. 소스 검사 결과에는 문법 진단과 기본 구조 경고가 표시됩니다.
+- 키보드 그림 아래의 **Import layout JSON**으로 QMK `info.json` 또는 키 배열 JSON을 불러옵니다. **Source → Format and includes**의 **Format bindings**는 물리 레이아웃이나 행당 키 개수에 따라 정렬합니다. 같은 곳의 **Manage binding includes**에서 알려진 명령 헤더를 정리하며, 직접 작성한 헤더 행은 보존합니다. 소스 검사 결과에는 문법 진단과 기본 구조 경고가 표시됩니다.
 - 여러 키로 펼쳐지는 매크로나 분기마다 키 개수가 같은 조건문은 해당 위치에 **Source**를 표시합니다. 이 키를 누르면 관련 소스로 이동하며, 같은 레이어의 나머지 키는 화면에서 편집할 수 있습니다. 키 위치가 달라지는 레이어는 **Source**에서 편집합니다. `#if`로 레이어가 추가되거나 빠질 수 있으면 화면은 소스 순서로 표시되며, 레이어 이동과 숫자 기반 규칙은 **Source**에서 조정합니다.
 
 펌웨어 결과는 대상이 생성한 UF2, HEX, BIN 중 사용 가능한 형식으로 제공합니다. 물리 키보드에는 내려받은 펌웨어를 별도로 플래싱합니다.

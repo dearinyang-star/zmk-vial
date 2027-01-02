@@ -11,7 +11,7 @@ frontend="$PWD/src-tauri/target/frontend"
 mkdir -p "$frontend/vendor"
 cp web/index.html web/bootstrap.mjs web/builder.css web/builder.js web/behavior-catalog.js \
   web/binding-tools.js web/combos.js web/custom-behaviors.js web/desktop-transport.mjs web/dialogs.mjs \
-  web/keyboard-layout.mjs web/layers.js web/layout-catalog.mjs web/layout-notices.txt \
+  web/key-labels.mjs web/keyboard-layout.mjs web/layers.js web/layout-catalog.mjs web/layout-notices.txt \
   web/timing.js web/zmk-keycodes.js LICENSE "$frontend/"
 cp web/vendor/preact.module.js web/vendor/preact.LICENSE "$frontend/vendor/"
 runner="$work/runner"
