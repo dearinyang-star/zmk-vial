@@ -1,14 +1,22 @@
 # ZMK Keymap Builder
 
-Docker에서 ZMK 스플릿 키보드용 키맵을 편집하고 좌우 펌웨어를 빌드합니다.
+ZMK 키보드의 키맵을 화면에서 편집하고 펌웨어를 빌드합니다. macOS 앱, Windows 앱, Docker로 실행하는 웹앱으로 사용할 수 있습니다.
+
+| 환경 | 시작하기 | 펌웨어 빌드 |
+|---|---|---|
+| macOS (Apple Silicon) | [Releases](https://github.com/dearinyang-star/zmk-vial/releases)에서 `ZMK-Keymap-Builder-macos-arm64.zip` · [사용 방법](#macos-앱) | 앱이 설치하는 빌드 도구 또는 Docker |
+| Windows (x64) | [Releases](https://github.com/dearinyang-star/zmk-vial/releases)에서 `ZMK-Keymap-Builder-windows-x64-setup.exe` · [사용 방법](docs/windows.md) | Docker Desktop |
+| 웹 브라우저 | [Docker로 실행](#docker로-실행) | Docker |
+
+키맵 편집 방법은 모든 환경이 같으며 [편집 및 빌드](#편집-및-빌드)에 있습니다.
 
 ## macOS 앱
 
 Rust/Tauri 앱은 **편집·검사와 Apple Silicon용 네이티브 빌드 환경 설치**를 지원합니다. **Build**에서 macOS 또는 Docker 빌드 환경을 선택할 수 있습니다.
 
-`v`로 시작하는 버전 태그를 푸시하면 GitHub Actions가 Apple Silicon용 앱을 빌드합니다(예: `git tag v0.1.0 && git push origin v0.1.0`). 브랜치 푸시로는 릴리스하지 않습니다. 빌드가 성공하면 [GitHub Releases](https://github.com/dearinyang-star/zmk-vial/releases)의 사전 릴리스에 `ZMK-Keymap-Builder-macos-arm64.zip`이 올라갑니다. ZIP을 풀면 `.app`이 나오며, 이 빌드에는 Apple Developer ID 서명과 공증이 적용되지 않습니다. 처음 열 때 macOS가 막으면 **시스템 설정 → 개인정보 보호 및 보안**에서 **그래도 열기**를 누릅니다.
+[GitHub Releases](https://github.com/dearinyang-star/zmk-vial/releases)에서 받은 ZIP을 풀면 `.app`이 나옵니다. Apple Developer ID 서명과 공증이 없어 처음 열 때 macOS가 막으면 **시스템 설정 → 개인정보 보호 및 보안**에서 **그래도 열기**를 누릅니다.
 
-Apple Silicon Mac에서 Xcode Command Line Tools, Rust, Python 3.12, Node.js를 준비합니다. 앱을 빌드하고 Finder에서 열려면 저장소에서 다음을 실행합니다.
+소스에서 직접 빌드하려면 Apple Silicon Mac에서 Xcode Command Line Tools, Rust, Python 3.12, Node.js를 준비합니다. 앱을 빌드하고 Finder에서 열려면 저장소에서 다음을 실행합니다.
 
 ```sh
 ./scripts/prepare-desktop.sh
@@ -26,7 +34,11 @@ open "src-tauri/target/debug/bundle/macos/ZMK Keymap Builder.app"
 ./scripts/prepare-desktop-runner.sh
 ```
 
-위 명령으로 생성한 앱은 개발용 번들입니다. Apple 배포용 서명·공증, Windows·Linux 번들, 기기 플래시는 별도로 검증합니다. 구조와 검증 기준은 [macOS 앱 설계](docs/macos-design.md)에 있습니다.
+위 명령으로 생성한 앱은 개발용 번들입니다. Apple 배포용 서명·공증, Linux 번들, 기기 플래시는 별도로 검증합니다. 구조와 검증 기준은 [macOS 앱 설계](docs/macos-design.md)에 있습니다.
+
+## Windows 앱
+
+설치, 프로젝트 열기, 펌웨어 빌드와 문제 해결은 [Windows에서 사용하기](docs/windows.md)에 있습니다. 키맵 편집은 설치 후 바로 할 수 있고, GitHub 프로젝트를 가져오려면 Git이, 펌웨어를 빌드하려면 Docker Desktop이 필요합니다.
 
 ## Docker로 실행
 
@@ -125,3 +137,11 @@ bash -n devrun.sh
 ```
 
 로컬 단위 테스트에는 Python 3, PyYAML, Node.js가 필요합니다. Docker 이미지에는 펌웨어 툴체인과 PyYAML이 포함되어 있습니다.
+
+## 릴리스
+
+`v`로 시작하는 버전 태그를 푸시하면 GitHub Actions가 macOS 앱과 Windows 설치 파일을 빌드해 GitHub Releases에 사전 릴리스로 올립니다. 브랜치 푸시로는 릴리스하지 않습니다. 태그를 만들기 전에 `src-tauri/Cargo.toml`과 `Cargo.lock`의 버전을 맞춥니다.
+
+```sh
+git tag v0.1.2 && git push origin v0.1.2
+```
