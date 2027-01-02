@@ -1,3 +1,4 @@
+import { confirmAction } from '/dialogs.mjs';
 import { Component, h } from '/vendor/preact.module.js';
 
 const enums = { flavor: ['hold-preferred', 'balanced', 'tap-preferred', 'tap-unless-interrupted'],
@@ -130,7 +131,7 @@ export class BehaviorCatalog extends Component {
             onClick: () => this.appendBinding(`&macro_tap ${textMacro.join(' ')}`) }, 'Append text'))),
       h('div', { class: 'actions' }, h('button', { class: 'primary', disabled: busy }, 'Save definition'),
         operation === 'update' && h('button', { type: 'button', disabled: busy, onClick: async () => {
-          if (window.confirm(`Delete ${name}?`) && await onSave({ action: 'behavior-properties', operation: 'remove', behavior: { id } })) this.open(null);
+          if (await confirmAction(`Delete ${name}?`) && await onSave({ action: 'behavior-properties', operation: 'remove', behavior: { id } })) this.open(null);
         } }, 'Delete definition')))));
   }
 }

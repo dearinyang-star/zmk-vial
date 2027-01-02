@@ -1,3 +1,4 @@
+import { confirmAction } from '/dialogs.mjs';
 import { Component, h } from '/vendor/preact.module.js';
 
 export function LayerTools({ layer, layers, conditionalOrder, busy, onLayer, onSensors }) {
@@ -14,14 +15,14 @@ export function LayerTools({ layer, layers, conditionalOrder, busy, onLayer, onS
         h('button', { disabled: busy || conditionalOrder || layer <= 1, onClick: () => onLayer('move', layer - 1) }, 'Move earlier'),
         h('button', { disabled: busy || conditionalOrder || layer === 0 || layer >= layers.length - 1,
           onClick: () => onLayer('move', layer + 1) }, 'Move later'),
-        h('button', { disabled: busy || conditionalOrder || layer === 0, onClick: () => {
-          if (window.confirm(`Delete ${current.label}? Direct layer references will fall back to the base layer.`)) onLayer('delete');
+        h('button', { disabled: busy || conditionalOrder || layer === 0, onClick: async () => {
+          if (await confirmAction(`Delete ${current.label}? Direct layer references will fall back to the base layer.`)) onLayer('delete');
         } }, 'Delete layer')),
-      !current.visualError && h('form', { class: 'layer-tools-row', onSubmit: event => {
+      !current.visualError && h('form', { class: 'layer-tools-row', onSubmit: async event => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
         const mode = data.get('conversion');
-        if (mode !== 'clear' || window.confirm(`Make all editable keys in ${current.label} transparent?`))
+        if (mode !== 'clear' || await confirmAction(`Make all editable keys in ${current.label} transparent?`))
           onLayer('fill', { mode, binding: data.get('replacement').trim() });
       } }, h('label', null, 'Convert keys', h('select', { name: 'conversion', disabled: busy },
         h('option', { value: 'transparent-to-none' }, 'Transparent → No action'),
@@ -104,7 +105,7 @@ export class ConditionalEditor extends Component {
           ? inputs.filter(value => value !== i) : [...inputs, i]}) }, label))),
     h('div', { class: 'actions' }, h('button', { class: 'primary', disabled: busy || !target || !inputs.length || inputs.includes(target) }, 'Save rule'),
       previous && h('button', { type: 'button', disabled: busy, onClick: async () => {
-        if (window.confirm(`Delete ${previous}?`) && await onSave({ action: 'remove-conditional', previous })) this.open(null);
+        if (await confirmAction(`Delete ${previous}?`) && await onSave({ action: 'remove-conditional', previous })) this.open(null);
       } }, 'Delete rule'))));
   }
 }

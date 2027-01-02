@@ -8,10 +8,11 @@ import re
 import shutil
 import subprocess
 from threading import Lock
+from unicodedata import normalize
 from urllib.parse import parse_qs, unquote, urlsplit
 from uuid import uuid4
 
-from builds import Builds, cmake_args
+from builds import Builds, build_steps, cmake_args
 from custom_behaviors import add_custom_behavior, build_custom_binding, custom_behaviors, custom_binding, tap_keycode
 from combos import save_combo
 from layers import check_conditional_layer_bindings, edit_layer, save_conditional, save_sensors
@@ -195,18 +196,24 @@ class Handler(BaseHTTPRequestHandler):
             if match[2] == 'builds':
                 if method == 'GET':
                     items = sorted(BUILDS.jobs.glob('*/job.json'), key=lambda f: f.stat().st_mtime, reverse=True)
-                    jobs = [job for file in items if (job := read_json(file))['project'] == folder.name]
+                    jobs = [job for file in items if not file.is_symlink() and not file.parent.is_symlink() and
+                            (job := read_json(file))['project'] == folder.name]
+                    for job in jobs[:20]:
+                        if job['state'] in ('queued', 'running'):
+                            log = safe_path(BUILDS.jobs / job['id'], 'build.log')
+                            job['steps'] = build_steps(job, log.read_text('utf-8', 'replace') if log.is_file() else '')
                     return jobs[:20], 200
                 if method == 'POST':
                     return self.start_build(folder, self.payload()), 202
         match = JOB.fullmatch(path)
         if match and method == 'GET':
-            folder = BUILDS.jobs / match[1]
-            if not (folder / 'job.json').is_file():
+            folder = safe_path(BUILDS.jobs, match[1])
+            record = safe_path(folder, 'job.json')
+            if not record.is_file():
                 raise RequestError('Build not found.', 404)
-            job = read_json(folder / 'job.json')
+            job = read_json(record)
             if match[2] == 'log':
-                log = folder / 'build.log'
+                log = safe_path(folder, 'build.log')
                 tail = b''
                 if log.is_file():
                     with log.open('rb') as stream:
@@ -216,16 +223,17 @@ class Handler(BaseHTTPRequestHandler):
             if match[3]:
                 if not any(match[3] in row['files'] for row in job['targets']):
                     raise RequestError('Firmware not found.', 404)
-                self.file(folder / 'firmware' / match[3], download=True)
+                self.file(safe_path(folder, f'firmware/{match[3]}'), download=True)
                 return None, None
             return job, 200
         raise RequestError('Route not found.', 404)
 
-    def import_project(self, data):
+    def import_project(self, data, *, chosen_folder=None):
         kind = data.get('kind')
         temp = DATA / 'projects' / f'.import-{uuid4().hex}'
         source = temp / 'source'
         temp.mkdir()
+        skipped = []
         try:
             if kind == 'github':
                 url = body_string(data, 'location').strip()
@@ -241,7 +249,7 @@ class Handler(BaseHTTPRequestHandler):
                 repository = '/'.join(match.groups())
                 cmd.extend(['--', f'https://github.com/{repository}.git', str(source)])
                 try:
-                    subprocess.run(cmd, check=True, env={**os.environ, 'GIT_TERMINAL_PROMPT': '0'},
+                    subprocess.run(cmd, check=True, env={**os.environ, 'GIT_TERMINAL_PROMPT': '0', **self.git_environment()},
                                    capture_output=True, text=True, timeout=300)
                 except subprocess.CalledProcessError as error:
                     raise RequestError(f'GitHub import failed: {error.stderr.strip()[-800:]}') from None
@@ -250,22 +258,26 @@ class Handler(BaseHTTPRequestHandler):
                 # Copy through the same source checks as a mounted project.
                 clone = temp / 'clone'
                 source.rename(clone)
-                copy_source(clone, source)
+                skipped = copy_source(clone, source)
                 shutil.rmtree(clone)
                 metadata = {'name': match[2], 'kind': kind, 'location': repository, 'ref': ref}
             elif kind == 'local':
-                if not SOURCES.is_dir():
-                    raise RequestError('Mount a local project with ./devrun.sh --source FOLDER.')
-                relative = body_string(data, 'location').strip() or '.'
-                origin = safe_path(SOURCES, relative)
+                if chosen_folder is None:
+                    if not SOURCES.is_dir():
+                        raise RequestError('Mount a local project with ./devrun.sh --source FOLDER.')
+                    relative = body_string(data, 'location').strip() or '.'
+                    origin = safe_path(SOURCES, relative)
+                else:
+                    origin = Path(chosen_folder).resolve()
+                    relative = origin.name
                 if not origin.is_dir():
                     raise RequestError('The mounted project folder was not found.', 404)
-                copy_source(origin, source)
+                skipped = copy_source(origin, source)
                 metadata = {'name': origin.name if origin != SOURCES else os.environ.get('ZMK_SOURCE_NAME', 'Mounted project'),
                             'kind': kind, 'location': relative}
             elif kind == 'standalone':
-                name = body_string(data, 'name')
-                if not re.fullmatch(r'[A-Za-z0-9][\w.-]{0,95}\.keymap', name, re.ASCII):
+                name = normalize('NFC', body_string(data, 'name'))
+                if not re.fullmatch(r'[^\W_][\w .-]{0,95}\.keymap', name) or len(name.encode('utf-8')) > 255:
                     raise RequestError('Enter a filename such as corne.keymap.')
                 content = source_content(body_string(data, 'source'))
                 issues = check_source(content)
@@ -285,7 +297,7 @@ class Handler(BaseHTTPRequestHandler):
             final = DATA / 'projects' / uuid4().hex
             temp.rename(final)
             project['id'] = final.name
-            return project
+            return {**project, 'skippedLinks': skipped}
         finally:
             shutil.rmtree(temp, ignore_errors=True)
 
@@ -439,6 +451,9 @@ class Handler(BaseHTTPRequestHandler):
             return {'file': str(path.relative_to(source)), **keymap_data(path, source),
                     'validationWarnings': warnings[:15] if action is None else []}
 
+    def git_environment(self):
+        return {}
+
     def start_build(self, folder, data):
         with LOCK:
             source = folder / 'source'
@@ -449,7 +464,11 @@ class Handler(BaseHTTPRequestHandler):
                 if data.get('revision') != keymap_data(path)['revision']:
                     raise RequestError('The keymap changed. Reopen the file before building.', 409)
             return BUILDS.start(BUILDS.jobs / uuid4().hex, source, project, relative,
-                                data.get('targets', []), data.get('manual', []), data.get('refresh') is True)
+                                data.get('targets', []), data.get('manual', []), data.get('refresh') is True,
+                                **self.build_options(data))
+
+    def build_options(self, data):
+        return {}
 
     def payload(self):
         if self.headers.get_content_type() != 'application/json':

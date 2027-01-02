@@ -2,6 +2,32 @@
 
 Docker에서 ZMK 스플릿 키보드용 키맵을 편집하고 좌우 펌웨어를 빌드합니다.
 
+## macOS 앱
+
+`macos` 브랜치의 Rust/Tauri 앱은 **편집·검사와 Apple Silicon용 네이티브 빌드 환경 설치**를 지원합니다. **Build**에서 macOS 또는 Docker 빌드 환경을 선택할 수 있습니다.
+
+`macos` 브랜치에 푸시하면 GitHub Actions가 Apple Silicon용 앱을 빌드합니다. 빌드가 성공하면 [GitHub Releases](https://github.com/dearinyang-star/zmk-vial/releases)의 사전 릴리스에 `ZMK-Keymap-Builder-macos-arm64.zip`이 올라갑니다. ZIP을 풀면 `.app`이 나오며, 이 빌드에는 Apple Developer ID 서명과 공증이 적용되지 않습니다.
+
+Apple Silicon Mac에서 Xcode Command Line Tools, Rust, Python 3.12, Node.js를 준비합니다. 앱을 빌드하고 Finder에서 열려면 저장소에서 다음을 실행합니다.
+
+```sh
+./scripts/prepare-desktop.sh
+npx --yes @tauri-apps/cli@2.13.1 build --debug --bundles app
+open "src-tauri/target/debug/bundle/macos/ZMK Keymap Builder.app"
+```
+
+**Local folder**에서 ZMK 프로젝트를 가져오거나 **Open local keymap**으로 단독 파일을 엽니다. 앱은 프로젝트 사본을 `~/Library/Application Support/app.zmk-keymap-builder.desktop`에 보관합니다. Source와 Build의 저장 버튼은 macOS 파일 대화상자를 사용합니다.
+
+펌웨어를 빌드하려면 `west.yml`이 있는 ZMK 프로젝트에서 **Build**를 엽니다. **macOS (native)**에서 **Install build tools**를 한 번 누르면 앱이 Python, `west`, Git, CMake, Ninja, Zephyr SDK의 ARM 컴파일러를 사용자 캐시에 설치합니다. GitHub 프로젝트를 가져오기 전에도 같은 버튼으로 도구를 설치할 수 있습니다. 첫 설치와 ZMK 의존성 다운로드에는 인터넷이 필요합니다. 도구가 준비되면 대상을 선택하고 **Build firmware**를 누른 뒤 대상별 결과 파일을 저장합니다. 네이티브 빌드는 Zephyr 3.5와 4.1의 ARM 대상을 지원하며, 프로젝트의 빌드 스크립트는 현재 Mac 사용자 권한으로 실행됩니다. 신뢰하는 프로젝트를 사용하세요.
+
+**Docker**를 선택하면 기존 Linux 컨테이너 경로를 사용할 수 있습니다. Docker를 실행한 뒤 이미지가 없으면 **Prepare build environment**를 누릅니다. 빌드 컨테이너에는 작업 사본과 빌드 캐시 볼륨이 연결됩니다. 저장소에서 작업 이미지를 직접 만들려면 다음 명령을 사용합니다.
+
+```sh
+./scripts/prepare-desktop-runner.sh
+```
+
+위 명령으로 생성한 앱은 개발용 번들입니다. Apple 배포용 서명·공증, Windows·Linux 번들, 기기 플래시는 별도로 검증합니다. 구조와 검증 기준은 [macOS 앱 설계](docs/macos-design.md)에 있습니다.
+
 ## Docker로 실행
 
 Docker Desktop 또는 Docker Engine을 실행한 뒤, 저장소 폴더의 Bash에서 아래 명령을 실행합니다. 스크립트가 이미지를 빌드하고 컨테이너를 시작합니다.
@@ -92,6 +118,8 @@ docker logs vial-web
 python3 -m pip install -r server/requirements-syntax.txt ruamel.yaml==0.18.15
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=server python3 -m unittest discover -s tests -v
 node --test tests/layouts.test.mjs
+node --test tests/desktop-transport.test.mjs
+cargo test --manifest-path src-tauri/Cargo.toml --tests
 bash -n devrun.sh
 ```
 

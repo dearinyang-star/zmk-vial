@@ -80,6 +80,11 @@ def literal_layouts(text):
             yield label or node, name[1] if name else label or node, keys
 
 
+def same_geometry(first, second):
+    """Compare key positions; the pivot of an unrotated key does not affect them."""
+    return [key if key[4] else key[:5] for key in first] == [key if key[4] else key[:5] for key in second]
+
+
 def project_layouts(root, keymap, text):
     root = root.resolve()
     chosen = list(dict.fromkeys(CHOSEN.findall(COMMENTS.sub('', text))))
@@ -109,7 +114,7 @@ def project_layouts(root, keymap, text):
     layouts = []
     for _, document in documents:
         for label, name, keys in literal_layouts(document):
-            existing = next((layout for layout in layouts if layout['keys'] == keys), None)
+            existing = next((layout for layout in layouts if same_geometry(layout['keys'], keys)), None)
             if existing:
                 if chosen == [label]:
                     existing.update(name=f'{name} · Project', selected=True)
@@ -121,10 +126,12 @@ def project_layouts(root, keymap, text):
         try:
             if not path.resolve().is_relative_to(root) or not path.is_file() or path.stat().st_size > LAYOUT_LIMIT:
                 continue
+            imported = path.name.endswith('.zmk-vial-layout.json')
             for name, keys in json_layouts(json.loads(path.read_text(encoding='utf-8'))):
-                if not any(layout['keys'] == keys for layout in layouts):
+                # An imported layout stays separate so that it remains selected.
+                if not any(layout['keys'] == keys or not imported and same_geometry(layout['keys'], keys) for layout in layouts):
                     layouts.append({'id': f'project-json-{len(layouts)}', 'name': f'{name} · JSON',
-                                    'selected': path.name.endswith('.zmk-vial-layout.json'), 'keys': keys})
+                                    'selected': imported, 'keys': keys})
         except (OSError, TypeError, ValueError):
             continue
     return layouts

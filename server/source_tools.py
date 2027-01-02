@@ -1,5 +1,6 @@
 """Keymap utilities that leave non-targeted source intact."""
 import re
+import sys
 from functools import lru_cache
 from pathlib import Path
 
@@ -30,9 +31,10 @@ KEY_ARGS = {'&kp': (0,), '&kt': (0,), '&sk': (0,), '&mt': (0, 1), '&lt': (1,), '
 
 @lru_cache(maxsize=1)
 def standard_keycodes():
-    catalog = Path(__file__).resolve().parents[1] / 'web' / 'zmk-keycodes.js'
+    root = Path(__file__).resolve().parent
+    catalog = (root if getattr(sys, 'frozen', False) else root.parent) / 'web' / 'zmk-keycodes.js'
     # The picker omits aliases and shifted symbols from ZMK's MIT-licensed keys.h.
-    aliases = Path(__file__).with_name('zmk-keycode-aliases.txt').read_text(encoding='utf-8')
+    aliases = (root / 'zmk-keycode-aliases.txt').read_text(encoding='utf-8')
     return set(re.findall(r"^\s*\['([A-Z_0-9]+)',", catalog.read_text(encoding='utf-8'), re.M)) | set(aliases.split())
 
 

@@ -3,10 +3,12 @@ from copy import deepcopy
 import hashlib
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import signal
 import subprocess
+import time
 
 from projects import RequestError, config_dir, copy_source, keymap_data, keymap_path, read_json, target, write_json
 from source_tools import binding_issues, keymap_warnings, selected_key_count
@@ -21,20 +23,64 @@ def missing_features(config, features):
     return [option for option in features if f'{option}=y' not in enabled]
 
 
-def command(args, cwd, log, timeout, extra_env=None):
+def command(args, cwd, log, timeout, extra_env=None, *, stop=None):
+    if stop is not None and stop.is_set():
+        raise RequestError('Build interrupted.')
     log.write(('\n$ ' + shlex.join(str(arg) for arg in args) + '\n').encode())
     log.flush()
     env = {**os.environ, 'GIT_TERMINAL_PROMPT': '0', **(extra_env or {})}
-    with subprocess.Popen(args, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT,
+    with subprocess.Popen(args, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                           start_new_session=True) as process:
         try:
-            code = process.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGKILL)
+            if stop is None:
+                code = process.wait(timeout=timeout)
+            else:
+                deadline = time.monotonic() + timeout
+                while (code := process.poll()) is None:
+                    if stop.wait(0.25):
+                        raise RequestError('Build interrupted.')
+                    if time.monotonic() >= deadline:
+                        raise subprocess.TimeoutExpired(args, timeout)
+        except (subprocess.TimeoutExpired, RequestError) as error:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
             process.wait()
-            raise RequestError(f'Timed out running {args[0]} after {timeout // 60} min.') from None
+            if isinstance(error, subprocess.TimeoutExpired):
+                raise RequestError(f'Timed out running {args[0]} after {timeout // 60} min.') from None
+            raise
         if code:
             raise RequestError(f'{args[0]} exited with status {code}. See the build log.')
+
+
+def build_steps(job, log):
+    """Describe a queued or running job from its record and build log."""
+    current = re.split(r'^\$ ', log, flags=re.M)[-1]
+    rows = job['targets']
+    preparing = job['state'] == 'running' and all(row['state'] == 'queued' for row in rows)
+    first = {'label': 'Prepare ZMK sources',
+             'state': 'active' if preparing else 'pending' if job['state'] == 'queued' else 'done'}
+    if preparing:
+        repositories = re.findall(r'^=== updating (\S+)', current, re.M)
+        if repositories:
+            first['detail'] = f'Fetching {repositories[-1]} · repository {len(repositories)}'
+        elif ' -m pip ' in current.partition('\n')[0]:
+            first['detail'] = 'Installing Python packages'
+        else:
+            first['detail'] = 'Setting up the workspace'
+    steps = [first]
+    for row in rows:
+        state = {'queued': 'pending', 'running': 'active', 'succeeded': 'done'}.get(row['state'], 'failed')
+        step = {'label': ' · '.join(filter(None, (row['side'].capitalize(), row['shield'] or row['board']))), 'state': state}
+        if state == 'active':
+            step['detail'] = 'Configuring'
+            counts = re.findall(r'^\[(\d+)/(\d+)\]', current, re.M)
+            if counts and current.startswith('west build') and int(counts[-1][1]):
+                done, total = map(int, counts[-1])
+                step.update(detail=f'Compiling {done} of {total}', percent=min(100, done * 100 // total))
+        steps.append(step)
+    return steps
 
 
 def manifest_hash(config):
@@ -80,7 +126,7 @@ class Builds:
                 shutil.rmtree(file.parent / 'build', ignore_errors=True)
                 (file.parent / 'west.config').unlink(missing_ok=True)
 
-    def start(self, folder, source, project, relative, selected, manual, refresh):
+    def start(self, folder, source, project, relative, selected, manual, refresh, *, backend=None):
         if not project['hasManifest'] and not self.mounted_workspace:
             raise RequestError('Building requires a west.yml in the config folder or project root.')
         if not isinstance(selected, list) or not all(isinstance(id_, str) for id_ in selected):
@@ -115,7 +161,9 @@ class Builds:
         try:
             copy_source(source, folder / 'source')
             job = {'id': folder.name, 'project': project['id'], 'keymap': relative,
-                   'state': 'queued', 'targets': rows}
+                   'state': 'queued', 'startedAt': time.time(), 'targets': rows}
+            if backend:
+                job['backend'] = backend
             write_json(folder / 'job.json', job)
             self.executor.submit(self.run, folder, deepcopy(job), refresh)
         except Exception:
@@ -123,7 +171,9 @@ class Builds:
             raise
         return job
 
-    def workspace(self, config, log, refresh):
+    run_command = staticmethod(command)
+
+    def workspace(self, config, log, refresh, west_env):
         if self.mounted_workspace:
             return self.mounted_workspace
         workspace = self.cache / manifest_hash(config)
@@ -136,23 +186,28 @@ class Builds:
                 shutil.rmtree(workspace / '.west', ignore_errors=True)
                 shutil.rmtree(manifest, ignore_errors=True)
                 shutil.copytree(config, manifest, symlinks=True)
-                command(['west', 'init', '-l', manifest], workspace, log, 120)
-            command(['west', 'update', '--fetch-opt=--filter=tree:0'], workspace, log, 2400)
+                self.run_command(['west', 'init', '-l', manifest], workspace, log, 120, west_env)
+            self.run_command(['west', 'update', '--fetch-opt=--filter=tree:0'], workspace, log, 2400, west_env)
             ready.touch()
         return workspace
 
-    def run(self, folder, job, refresh):
+    def run(self, folder, job, refresh, work_dir=None):
         def save():
             write_json(folder / 'job.json', job)
 
         source = folder / 'source'
-        config = config_dir(source)
+        work_source = source
         job['state'] = 'running'
         save()
         with (folder / 'build.log').open('ab') as log:
             try:
-                workspace = self.workspace(config, log, refresh)
-                west_env = {}
+                if work_dir is not None:
+                    work_dir.mkdir(parents=True)
+                    work_source = work_dir / 'source'
+                    shutil.move(source, work_source)
+                config = config_dir(work_source)
+                west_env = self.west_environment()
+                workspace = self.workspace(config, log, refresh, west_env)
                 if self.mounted_workspace:
                     local_config = folder / 'west.config'
                     shutil.copyfile(workspace / '.west' / 'config', local_config)
@@ -167,18 +222,19 @@ class Builds:
                     raise RequestError('The west manifest must provide the ZMK application as the zmk project.')
                 if not (zephyr / 'share' / 'zephyr-package' / 'cmake' / 'ZephyrConfig.cmake').is_file():
                     raise RequestError('The west workspace does not contain a complete Zephyr checkout.')
+                west_env = self.target_environment(workspace, zephyr, log, west_env)
                 for row in job['targets']:
                     row['state'] = 'running'
                     save()
                     try:
-                        self.build_target(folder, source, config, workspace, zmk, zephyr,
+                        self.build_target(folder, work_source, config, workspace, zmk, zephyr,
                                           job['keymap'], row, log, west_env)
                         row['state'] = 'succeeded'
                     except (OSError, ValueError, subprocess.SubprocessError) as error:
                         row.update(state='failed', message=row.get('diagnostic') or str(error))
                         if job['keymap'] and not is_reset_target(row):
-                            path = keymap_path(source, job['keymap'])
-                            hints = keymap_warnings(path.read_text(encoding='utf-8'), source, path)
+                            path = keymap_path(work_source, job['keymap'])
+                            hints = keymap_warnings(path.read_text(encoding='utf-8'), work_source, path)
                             if hints:
                                 row.setdefault('warnings', []).extend(hints[:5])
                     save()
@@ -192,11 +248,19 @@ class Builds:
             finally:
                 shutil.rmtree(source, ignore_errors=True)
                 shutil.rmtree(folder / 'build', ignore_errors=True)
+                if work_source != source:
+                    shutil.rmtree(work_source.parent, ignore_errors=True)
                 (folder / 'west.config').unlink(missing_ok=True)
                 save()
 
+    def west_environment(self):
+        return {}
+
+    def target_environment(self, workspace, zephyr, log, west_env):
+        return west_env
+
     def build_target(self, folder, source, config, workspace, zmk, zephyr, relative, row, log, west_env):
-        build_dir = folder / 'build' / row['id']
+        build_dir = source.parent / 'build' / row['id']
         args = ['west', 'build', '-s', zmk / 'app', '-d', build_dir, '-b', row['board']]
         for snippet in row['snippet'].split():
             args.extend(['-S', snippet])
@@ -211,7 +275,7 @@ class Builds:
         args.extend(cmake_args(row))
         start = log.tell()
         try:
-            command(args, workspace, log, 1800, {**west_env, 'ZEPHYR_BASE': str(zephyr)})
+            self.run_command(args, workspace, log, 1800, {**west_env, 'ZEPHYR_BASE': str(zephyr)})
         except RequestError:
             with (folder / 'build.log').open('rb') as output:
                 output.seek(start)

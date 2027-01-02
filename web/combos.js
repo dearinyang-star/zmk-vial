@@ -1,3 +1,4 @@
+import { confirmAction } from '/dialogs.mjs';
 import { Component, h } from '/vendor/preact.module.js';
 import { BehaviorAssignment, KeyPicker, assignmentIncomplete, behaviorTitle, initialAssignment } from '/custom-behaviors.js';
 import { BindingTools } from '/binding-tools.js';
@@ -19,13 +20,13 @@ export class ComboEditor extends Component {
       assignment: null });
   }
 
-  choose(item) {
+  async choose(item) {
     const { previous, draft, assignment } = this.state;
     if (item?.name === previous) return;
     const saved = this.props.model.items.find(combo => combo.name === previous) || emptyCombo();
     const pending = assignment || Object.keys(emptyCombo()).some(field =>
       JSON.stringify(draft[field]) !== JSON.stringify(saved[field]));
-    if (!pending || window.confirm('Discard the unsaved combo changes?')) this.open(item);
+    if (!pending || await confirmAction('Discard the unsaved combo changes?')) this.open(item);
   }
 
   async submit(event) {
@@ -54,7 +55,7 @@ export class ComboEditor extends Component {
 
   async remove() {
     const { previous } = this.state;
-    if (!window.confirm(`Delete ${previous}?`)) return;
+    if (!await confirmAction(`Delete ${previous}?`)) return;
     if (await this.props.onSave({ action: 'remove-combo', previous })) this.open(null);
   }
 

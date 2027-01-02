@@ -1,3 +1,5 @@
+import { askLayerName, confirmAction } from '/dialogs.mjs';
+import { createTransport } from '/desktop-transport.mjs';
 import { Component, h, render } from '/vendor/preact.module.js';
 import { layouts } from '/layout-catalog.mjs';
 import { BehaviorAssignment, CustomBehaviorEditor, assignmentIncomplete, behaviorTitle, initialAssignment, keyName } from '/custom-behaviors.js';
@@ -9,6 +11,7 @@ import { BehaviorCatalog } from '/behavior-catalog.js';
 import { BindingTools, behaviorOptions, hidGroups, matchesBehavior, matchesKeycode } from '/binding-tools.js';
 
 const endpoint = '/api/projects';
+const buildEnvironmentPath = '/api/desktop/build-environment';
 const maxSourceBytes = 1024 * 1024;
 const el = h;
 const stripFile = (path = '') => path.split('/').pop().replace(/\.keymap$/, '');
@@ -34,18 +37,14 @@ const keyboardRows = { QWERTY: ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'],
   Dvorak: ["',.PYFGCRL", 'AOEUIDHTN', ';QJKXBMWVZ'], Colemak: ['QWFPGJLUY;', 'ARSTDHNEIO', 'ZXCVBKM'],
   'Colemak-DH': ['QWFPBJLUY;', 'ARSTGMNEIO', 'ZXCDVKH'] };
 
-async function request(path, method = 'GET', body) {
-  const response = await fetch(path, {
-    method,
-    ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
-  });
-  const result = await response.json();
-  if (!response.ok) {
-    throw Object.assign(new Error(result.error || `Request failed (${response.status})`),
-      { diagnostics: result.diagnostics, warnings: result.warnings });
-  }
-  return result;
+const platform = createTransport({ invoke: globalThis.__TAURI__?.core?.invoke });
+
+function importNotice({ skippedLinks = [] }) {
+  if (!skippedLinks.length) return '';
+  const more = skippedLinks.length > 3 ? ` and ${skippedLinks.length - 3} more` : '';
+  return `Project imported without broken links: ${skippedLinks.slice(0, 3).join(', ')}${more}.`;
 }
+const { request } = platform;
 
 function displayBinding(binding, custom, layers) {
   const [ref, first, second] = binding.split(' ');
@@ -81,7 +80,7 @@ function filePath(project, file = '') {
 }
 
 function projectOrigin(project) {
-  if (project.kind === 'local') return `Mounted folder · ${project.location || '.'}`;
+  if (project.kind === 'local') return platform.desktop ? 'Local folder' : `Mounted folder · ${project.location || '.'}`;
   if (project.kind === 'github') return project.location || 'GitHub';
   return { demo: 'Demo', clipboard: 'Pasted keymap', file: 'Local file' }[project.origin] || 'Standalone keymap';
 }
@@ -114,6 +113,22 @@ function previewLayout(layout) {
   return layoutView(layout, (index, style) => el('span', { class: 'keycap preview-key', key: index, style }, index + 1));
 }
 
+function progressView(title, steps = [], startedAt) {
+  const seconds = Math.max(0, Math.round(Date.now() / 1000 - startedAt));
+  const elapsed = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  return el('section', { class: 'progress', 'aria-label': title, 'aria-live': 'off' },
+    el('div', { class: 'progress-title' }, el('strong', null, title),
+      startedAt > 0 && el('span', { 'aria-label': 'Elapsed time' }, elapsed)),
+    el('ol', null, ...steps.map(({ label, state, detail, percent }) => el('li', { key: label, class: `step ${state}`,
+      'aria-current': state === 'active' ? 'step' : undefined },
+    el('span', { class: 'step-mark', 'aria-hidden': 'true' }, { done: '✓', failed: '!' }[state]),
+    el('span', { class: 'step-label' }, label),
+    state === 'active' && el('small', null, detail),
+    state === 'active' && el('div', { class: `bar${percent === undefined ? ' waiting' : ''}`, role: 'progressbar',
+      'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': percent },
+    el('div', { style: percent === undefined ? undefined : { width: `${percent}%` } }))))));
+}
+
 class App extends Component {
   state = {
     projects: [], mountedProjects: [], project: null, file: '', model: null, draft: '', sourceCheck: null, layer: 0, selectedKey: null,
@@ -123,31 +138,57 @@ class App extends Component {
     layoutChoice: 'auto', catalogOpen: false, catalogLayout: 'corne42', resetBoard: null,
     assignment: null, pendingBehavior: null, quickAssign: false, quickLayout: 'QWERTY', importText: '',
     bulkMode: false, bulkKeys: [], keepTap: false, replaceTap: false, showCombos: false,
+    buildBackend: 'native', buildEnvironment: null, checkingEnvironment: false,
   };
   linkedFiles = new Map();
   undoHistory = new Map();
   quickQueue = [];
   quickRunning = false;
+  followLog = true;
   protectSource = (event) => {
     if (this.changed() || this.hasBindingDraft()) {
       event.preventDefault();
       event.returnValue = '';
     }
   };
+  undoShortcut = (event) => {
+    if (!platform.desktop || event.defaultPrevented || event.repeat || event.shiftKey || event.altKey ||
+      !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'z' || this.state.tab !== 'keys' ||
+      event.target?.closest?.('input, textarea, select, [contenteditable]')) return;
+    const { project, file, model } = this.state;
+    if (!project || !file || this.working || this.undoHistory.get(filePath(project, file))?.at(-1)?.revision !== model?.revision) return;
+    event.preventDefault();
+    this.run(() => this.undoSource());
+  };
 
   async componentDidMount() {
     window.addEventListener('beforeunload', this.protectSource);
+    window.addEventListener('keydown', this.undoShortcut);
     await this.run(async () => {
       const { projects, localMounted, workspaceMounted, mountedProjects = [] } = await request(endpoint);
       this.setState({ projects, localMounted, workspaceMounted, mountedProjects });
       const saved = localStorage.getItem('zmk-project');
       if (projects.some(({ id }) => id === saved)) await this.openProject(saved);
     });
-    this.timer = setInterval(() => this.poll(), 1800);
+    if (platform.desktop) this.checkBuildEnvironment();
+    this.timer = setInterval(() => {
+      this.poll();
+      if (this.state.buildEnvironment?.state === 'installing') {
+        this.checkBuildEnvironment(true);
+      }
+    }, 1800);
+  }
+
+  componentDidUpdate(_, previous) {
+    if (platform.desktop && this.state.tab === 'build' && previous.tab !== 'build' && this.state.project?.hasManifest) {
+      this.checkBuildEnvironment();
+    }
+    if (this.logView && this.followLog && previous.log !== this.state.log) this.logView.scrollTop = this.logView.scrollHeight;
   }
 
   componentWillUnmount() {
     window.removeEventListener('beforeunload', this.protectSource);
+    window.removeEventListener('keydown', this.undoShortcut);
     clearInterval(this.timer);
   }
 
@@ -199,6 +240,11 @@ class App extends Component {
   }
 
   async openLocalFile() {
+    if (platform.desktop) {
+      const file = await platform.run('desktop_open_keymap');
+      if (file) await this.openStandalone(file.name, file.source, 'file');
+      return;
+    }
     try {
       const [handle] = await window.showOpenFilePicker({ types: [{ description: 'ZMK keymap', accept: {'text/plain':['.keymap']} }] });
       const file = await handle.getFile();
@@ -212,6 +258,16 @@ class App extends Component {
 
   async writeLocalFile() {
     const { project, file, draft } = this.state;
+    if (platform.desktop) {
+      const result = await request(`${endpoint}/${project.id}/keymap/validate?file=${encodeURIComponent(file)}`, 'POST', { source: draft });
+      this.setState({ sourceCheck: result });
+      if (result.diagnostics.length || (result.warnings.length &&
+        !await confirmAction(`${result.warnings.join('\n')}\n\nSave this keymap anyway?`))) return;
+      const name = stripFile(file) + '.keymap';
+      const saved = await platform.run('desktop_save_keymap', { name, source: draft });
+      this.setState({ notice: saved ? `Local keymap saved as ${typeof saved === 'string' ? saved : name}.` : 'Save canceled.' });
+      return;
+    }
     const id = `${project.id}/${file}`;
     try {
       const linked = this.linkedFiles.get(id);
@@ -255,8 +311,8 @@ class App extends Component {
       .then(next => this.setState({ draft: next.source, sourceCheck: null, notice: 'Review the formatted source, then apply to save it.' }));
   }
 
-  canLeave() {
-    return (!this.changed() || window.confirm('Discard unsaved source changes?')) && this.canDiscardBinding();
+  async canLeave() {
+    return (!this.changed() || await confirmAction('Discard unsaved source changes?')) && this.canDiscardBinding();
   }
 
   hasBindingDraft() {
@@ -272,8 +328,8 @@ class App extends Component {
       Object.entries(assignment.values).some(([slot, value]) => String(value) !== String(baseline.values[slot]));
   }
 
-  canDiscardBinding() {
-    return !this.hasBindingDraft() || window.confirm('Discard the unapplied binding changes?');
+  async canDiscardBinding() {
+    return !this.hasBindingDraft() || await confirmAction('Discard the unapplied binding changes?');
   }
 
   async openProject(id) {
@@ -298,11 +354,11 @@ class App extends Component {
   async importProject(kind, location, ref = '') {
     const project = await request(endpoint, 'POST', { kind, location, ref });
     await this.openProject(project.id);
-    this.setState(({ projects }) => ({ projects: [...projects, project], location: '', ref: '' }));
+    this.setState(({ projects }) => ({ projects: [...projects, project], location: '', ref: '', notice: importNotice(project) }));
   }
 
-  openBuildImport() {
-    if (this.canLeave()) {
+  async openBuildImport() {
+    if (await this.canLeave()) {
       this.setState({ importOpen: true, catalogOpen: false, sourceKind: this.state.localMounted ? 'local' : 'github',
         location: '', draft: this.state.model?.source || '', sourceCheck: null });
     }
@@ -314,7 +370,7 @@ class App extends Component {
     return el('section', { class: 'build-route' },
       el('h3', null, 'Ready-to-import folders'),
       el('div', { class: 'actions' }, ...mountedProjects.map(item => el('button', { type: 'button', key: item.location,
-        disabled: busy, onClick: () => { if (this.canLeave()) this.run(() => this.importProject('local', item.location)); } },
+        disabled: busy, onClick: async () => { if (await this.canLeave()) this.run(() => this.importProject('local', item.location)); } },
       `Open ${item.name} · ${item.location}`))));
   }
 
@@ -338,7 +394,7 @@ class App extends Component {
     } catch (error) {
       if (!error.warnings) throw error;
       if (fields.action === undefined) this.setState({ sourceCheck: { diagnostics: [], warnings: error.warnings } });
-      if (!window.confirm(`${error.warnings.join('\n')}\n\nSave with these warnings?`)) return;
+      if (!await confirmAction(`${error.warnings.join('\n')}\n\nSave with these warnings?`)) return;
       next = await request(location, 'PUT', { ...payload, acceptWarnings: true });
     }
     if (fields.preview) return next;
@@ -371,7 +427,7 @@ class App extends Component {
     const location = filePath(project, file);
     const history = this.undoHistory.get(location);
     const last = history?.at(-1);
-    if (!last || !this.canLeave()) return;
+    if (!last || !await this.canLeave()) return;
     if (last.revision !== model.revision) throw new Error('The keymap changed since your last edit. Reload the current file before editing.');
     const next = await this.save({ action: 'restore-source', source: last.source });
     history.pop();
@@ -379,9 +435,9 @@ class App extends Component {
     this.setState({ notice: 'Last keymap change undone.', sourceCheck: null, quickAssign: false });
   }
 
-  selectKey(index, binding) {
+  async selectKey(index, binding) {
     const { model, pendingBehavior, selectedKey, bulkMode } = this.state;
-    if ((!bulkMode && selectedKey === index) || !this.canDiscardBinding()) return;
+    if ((!bulkMode && selectedKey === index) || !await this.canDiscardBinding()) return;
     binding = baseBinding(model.timing, binding);
     const id = pendingBehavior || binding.split(' ')[0].slice(1);
     const action = model.customBehaviors?.find((item) => item.id === id);
@@ -391,8 +447,8 @@ class App extends Component {
       assignment: initialAssignment(action, binding, model.layers.length) });
   }
 
-  toggleKeySelection(index) {
-    if (!this.state.bulkMode && !this.canDiscardBinding()) return;
+  async toggleKeySelection(index) {
+    if (!this.state.bulkMode && !await this.canDiscardBinding()) return;
     this.setState(({ bulkMode, bulkKeys, selectedKey, pendingBehavior, model }) => {
       const keys = bulkMode ? bulkKeys : selectedKey === null ? [] : [selectedKey];
       const next = keys.includes(index) ? keys.filter(key => key !== index) : [...keys, index];
@@ -424,7 +480,7 @@ class App extends Component {
             this.setState({ selectedKey: null, binding: '', assignment: null });
             break;
           }
-          this.selectKey(position, next.layers[layer].keys[position]);
+          await this.selectKey(position, next.layers[layer].keys[position]);
         }
       } finally {
         this.quickQueue.length = 0;
@@ -584,12 +640,13 @@ class App extends Component {
   }
 
   async build() {
-    const { project, file, model, targets, manual, jobs, refresh } = this.state;
+    const { project, file, model, targets, manual, jobs, refresh, buildBackend } = this.state;
     const job = await request(`${endpoint}/${project.id}/builds`, 'POST', {
-      file, revision: model?.revision, targets, manual, refresh,
+      file, revision: model?.revision, targets, manual, refresh, ...(platform.desktop ? { backend: buildBackend } : {}),
     });
+    this.followLog = true;
     this.setState({ jobs: [job, ...jobs].slice(0, 20), jobId: job.id, log: '', logsOpen: true, tab: 'build',
-      refresh: false });
+      refresh: false }, () => this.resultsView?.scrollIntoView({ block: 'nearest' }));
   }
 
   async addResetTarget(board) {
@@ -636,6 +693,11 @@ class App extends Component {
 
   downloadSource() {
     const { model, file } = this.state;
+    if (platform.desktop) return this.run(async () => {
+      const name = stripFile(file) + '.keymap';
+      const saved = await platform.run('desktop_save_keymap', { name, source: model.source });
+      this.setState({ notice: saved ? `Keymap exported as ${typeof saved === 'string' ? saved : name}.` : 'Export canceled.' });
+    });
     const url = URL.createObjectURL(new Blob([model.source], { type: 'text/plain' }));
     const link = document.createElement('a');
     link.href = url;
@@ -644,11 +706,30 @@ class App extends Component {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  async openNativeProject() {
+    const project = await platform.run('desktop_open_project');
+    if (project) {
+      await this.openProject(project.id);
+      this.setState(({ projects }) => ({ projects: [...projects, project], notice: importNotice(project) }));
+    }
+  }
+
+  exportLink(path, name) {
+    if (platform.desktop) return el('button', { type: 'button', class: 'download', key: name,
+      disabled: this.state.busy, onClick: () => this.run(async () => {
+        const saved = await platform.run('desktop_export', { path });
+        this.setState({ notice: saved ? `Exported ${typeof saved === 'string' ? saved : name}.` : 'Export canceled.' });
+      }) }, `Save ${name}…`);
+    return el('a', { class: 'download', key: name, href: path, download: name }, `Download ${name}`);
+  }
+
   importForm() {
-    const { busy, location, sourceKind, ref, localMounted, importText } = this.state;
+    const { busy, location, sourceKind, ref, localMounted, importText, buildBackend, buildEnvironment } = this.state;
+    const nativeSetup = buildBackend === 'native' ? buildEnvironment : null;
     return el('form', { class: 'import-card panel', onSubmit: (event) => {
       event.preventDefault();
       this.run(async () => {
+        if (sourceKind === 'local' && platform.desktop) return this.openNativeProject();
         if (sourceKind === 'standalone') return this.openStandalone(location || 'imported.keymap', importText, 'clipboard');
         return this.importProject(sourceKind, location, ref);
       });
@@ -656,10 +737,11 @@ class App extends Component {
     el('h2', null, 'Open a ZMK project'),
     this.mountedProjectPicker(),
     el('div', { class: 'segmented', role: 'group', 'aria-label': 'Source type' },
-      ...[['github', 'GitHub'], ['local', 'Mounted folder'], ['standalone', 'Paste keymap']].map(([kind, label]) =>
+      ...[['github', 'GitHub'], ['local', platform.desktop ? 'Local folder' : 'Mounted folder'], ['standalone', 'Paste keymap']].map(([kind, label]) =>
         el('button', { type: 'button', 'aria-pressed': sourceKind === kind, disabled: busy,
           onClick: () => this.setState({ sourceKind: kind, location: '' }) }, label))),
-    sourceKind === 'standalone' ? el('div', { class: 'layer-tools-grid' },
+    sourceKind === 'local' && platform.desktop ? el('p', { class: 'hint' }, 'Choose a ZMK project folder to import a copy.')
+      : sourceKind === 'standalone' ? el('div', { class: 'layer-tools-grid' },
       el('label', null, 'Filename', el('input', { value: location, placeholder: 'imported.keymap', disabled: busy,
         onInput: e => this.setState({location:e.target.value}) })),
       el('label', null, 'Keymap source', el('textarea', { value: importText, required: true, rows: 8, spellcheck: false,
@@ -672,9 +754,15 @@ class App extends Component {
     sourceKind === 'github' && el('label', null, 'Branch or tag',
       el('input', { value: ref, disabled: busy, placeholder: 'Default branch',
         onInput: (e) => this.setState({ ref: e.target.value }) })),
-    el('div', { class: 'actions' }, el('button', { class: 'primary', type: 'submit', disabled: busy || (sourceKind === 'local' && !localMounted) },
-      busy ? 'Opening…' : 'Import project'),
-      window.showOpenFilePicker && el('button', { type: 'button', disabled: busy, onClick: () => this.run(() => this.openLocalFile()) }, 'Open local keymap')),
+    el('div', { class: 'actions' }, el('button', { class: 'primary', type: 'submit', disabled: busy || (sourceKind === 'local' && !localMounted && !platform.desktop) },
+      busy ? 'Opening…' : sourceKind === 'local' && platform.desktop ? 'Choose project folder…' : 'Import project'),
+      (platform.desktop || window.showOpenFilePicker) && el('button', { type: 'button', disabled: busy,
+        onClick: () => this.run(() => this.openLocalFile()) }, 'Open local keymap')),
+    platform.desktop && sourceKind === 'github' && nativeSetup?.state !== 'ready' && el('div', { class: 'build-route' },
+      nativeSetup?.steps ? progressView('Installing build tools', nativeSetup.steps, nativeSetup.startedAt)
+        : el('p', { class: 'hint', role: 'status' }, nativeSetup?.message || 'Install the macOS build tools to use the app’s Git.'),
+      !['installing', 'unsupported'].includes(nativeSetup?.state) && el('button', { type: 'button', disabled: busy,
+        onClick: () => this.prepareBuildEnvironment('native') }, 'Install build tools')),
     el('div', { class: 'build-route' }, el('p', { class: 'hint', id: 'demo-help' },
       'The Corne demo is for practicing keymap editing. For firmware and board settings, open a ZMK project.'),
       el('button', { type: 'button', disabled: busy, 'aria-describedby': 'demo-help', onClick: () => this.run(() => {
@@ -839,17 +927,17 @@ class App extends Component {
         el('div', { class: 'section-top' }, el('div', null, el('h2', null, 'Layers'),
           el('div', { class: 'layers', role: 'group', 'aria-label': 'Layers' },
             ...model.layers.map((item, index) => el('button', { 'aria-pressed': layer === index,
-              onClick: () => {
-                if (index !== layer && this.canDiscardBinding()) {
+              onClick: async () => {
+                if (index !== layer && await this.canDiscardBinding()) {
                   this.setState({ layer: index, selectedKey: null, bulkMode: false, bulkKeys: [], binding: '', assignment: null, keepTap: false });
                 }
               } },
             !model.conditionalOrder && el('span', { class: 'layer-index' }, index), item.label, item.conditional && ' · Conditional'))),
           model.conditionalOrder && el('p', { class: 'hint' }, 'Layers appear in source order. Preprocessing can change their numbers.'),
           current.keys.length > 0 && el('p', { class: 'hint' }, `${current.keys.length} positions`)),
-        el('button', { disabled: busy || this.changed() || !model.layers.some(item => !item.visualError), onClick: () => {
-          if (!this.canDiscardBinding()) return;
-          const name = window.prompt('New layer name');
+        el('button', { disabled: busy || this.changed() || !model.layers.some(item => !item.visualError), onClick: async () => {
+          if (!await this.canDiscardBinding()) return;
+          const name = await askLayerName();
           if (name?.trim()) this.run(() => this.save({ action: 'layer', name: name.trim() }));
         } }, 'Add layer')),
         current.visualError && el('div', { class: 'actions' }, el('p', { class: 'hint' }, current.visualError),
@@ -888,8 +976,8 @@ class App extends Component {
             el('p', { class: 'hint' }, 'Some combo definitions require viewing in Source.')),
         !current.conditional && el(LayerTools, { key: `${model.revision}/${layer}`, layer, layers: model.layers,
           conditionalOrder: model.conditionalOrder, busy: busy || this.changed(),
-          onLayer: (operation, value) => this.canDiscardBinding() && this.run(() => this.save({ action: 'edit-layer', layer, operation, value })),
-          onSensors: (bindings) => this.canDiscardBinding() && this.run(() => this.save({ action: 'sensor-bindings', layer, bindings })) })),
+          onLayer: async (operation, value) => await this.canDiscardBinding() && this.run(() => this.save({ action: 'edit-layer', layer, operation, value })),
+          onSensors: async (bindings) => await this.canDiscardBinding() && this.run(() => this.save({ action: 'sensor-bindings', layer, bindings })) })),
       el('section', { class: 'panel binding-panel' },
         el('h2', null, bulkMode ? 'Selected keys' : selectedKey === null ? 'Bindings' : `Key ${selectedKey + 1}`),
         !selection.length
@@ -944,8 +1032,8 @@ class App extends Component {
             el(TimingProperties, { key: model.revision, batch: true, values: {}, busy: busy || this.changed(),
               onSave: values => Object.keys(values).length ? this.run(() => this.save({ action: 'bulk-key-timing', layer, keys: bulkKeys, values }))
                 : this.setState({ notice: 'Enter at least one option to apply.' }),
-              onReset: hasTimingOverrides ? () => {
-                if (window.confirm(`Use default options for all ${bulkKeys.length} selected keys?`))
+              onReset: hasTimingOverrides ? async () => {
+                if (await confirmAction(`Use default options for all ${bulkKeys.length} selected keys?`))
                   this.run(() => this.save({ action: 'bulk-key-timing', layer, keys: bulkKeys, reset: true }));
               } : undefined }))
             : el('p', { class: 'hint' }, `${timingKeys.length} of ${selection.length} selected keys support these options. Select only Hold-Tap keys.`)),
@@ -1006,20 +1094,21 @@ class App extends Component {
       el('div', { class: 'actions' },
         el('input', { type: 'file', hidden: true, accept: '.keymap,.dts,.dtsi,.txt,text/plain',
           ref: (field) => { this.sourceFile = field; }, 'aria-label': 'Keymap file to load',
-          onChange: (event) => {
+          onChange: async (event) => {
             const file = event.currentTarget.files[0];
             event.currentTarget.value = '';
-            if (file && this.canLeave()) this.run(() => this.loadSource(file));
+            if (file && await this.canLeave()) this.run(() => this.loadSource(file));
           } }),
         el('button', { disabled: busy, onClick: () => this.sourceFile.click() }, 'Load .keymap'),
         el('button', { disabled: busy || !draft.trim(), onClick: () => this.run(() => this.validateSource(draft)) },
           'Check syntax'),
-        el('button', { onClick: () => this.downloadSource() }, 'Download .keymap'),
-        navigator.clipboard && el('button', { disabled: busy, onClick: () => this.run(async () => {
-          await navigator.clipboard.writeText(draft);
+        el('button', { disabled: busy, onClick: () => this.downloadSource() }, platform.desktop ? 'Export saved .keymap…' : 'Download .keymap'),
+        (platform.desktop || navigator.clipboard) && el('button', { disabled: busy, onClick: () => this.run(async () => {
+          if (platform.desktop) await platform.run('desktop_copy', { text: draft });
+          else await navigator.clipboard.writeText(draft);
           this.setState({ notice: 'Keymap copied.' });
         }) }, 'Copy source'),
-        window.showSaveFilePicker && el('button', { disabled: busy || !draft.trim(),
+        (platform.desktop || window.showSaveFilePicker) && el('button', { disabled: busy || !draft.trim(),
           onClick: () => this.run(() => this.writeLocalFile()) }, 'Save to local file'),
         el('button', { class: 'primary', disabled: busy || !this.changed(),
           onClick: () => this.run(() => this.applySource()) }, 'Check & apply'))),
@@ -1047,9 +1136,33 @@ class App extends Component {
         onInput: (event) => this.setState({ draft: event.target.value, sourceCheck: null, notice: '' }) }));
   }
 
+  // Quiet checks leave the controls in place so that polling does not move the page.
+  async checkBuildEnvironment(quiet = false) {
+    if (this.checkingBackend) return;
+    this.checkingBackend = true;
+    const backend = this.state.buildBackend;
+    if (!quiet) this.setState({ checkingEnvironment: true });
+    let next;
+    try {
+      next = await request(`${buildEnvironmentPath}?backend=${backend}`);
+    } catch (error) {
+      next = { state: 'error', message: error.message || String(error) };
+    }
+    this.checkingBackend = false;
+    if (backend !== this.state.buildBackend) return this.checkBuildEnvironment();
+    const installed = this.state.buildEnvironment?.state === 'installing' && next.state === 'ready';
+    this.setState({ buildEnvironment: next, checkingEnvironment: false,
+      ...(installed ? { notice: 'Build tools installed. You can build firmware now.' } : {}) });
+  }
+
+  prepareBuildEnvironment(backend) {
+    return this.run(async () => this.setState({ buildBackend: backend, buildEnvironment:
+      await request(`${buildEnvironmentPath}?backend=${backend}`, 'POST', {}) }));
+  }
+
   buildEditor() {
     const { project, targets, manual, jobs, jobId, log, logsOpen, busy, file, workspaceMounted,
-      refresh, resetBoard } = this.state;
+      refresh, resetBoard, buildBackend, buildEnvironment, checkingEnvironment } = this.state;
     const job = jobs.find((item) => item.id === jobId);
     const active = jobs.some(busyBuild);
     if (!project.hasManifest && !workspaceMounted) {
@@ -1071,13 +1184,29 @@ class App extends Component {
     return el('div', { class: 'build-grid' },
       el('section', { class: 'panel' },
         el('h2', null, 'Build targets'),
+        platform.desktop && el('div', { class: 'build-route' },
+          el('label', null, 'Build environment', el('select', { value: buildBackend, disabled: busy || checkingEnvironment,
+            onChange: (event) => this.setState({ buildBackend: event.target.value, buildEnvironment: null },
+              () => this.checkBuildEnvironment()) },
+          el('option', { value: 'native' }, 'macOS (native)'), el('option', { value: 'docker' }, 'Docker'))),
+          buildBackend === 'native' && el('p', { class: 'hint' },
+            'Native builds run project build scripts with your Mac user permissions. Build projects you trust.'),
+          buildEnvironment?.steps ? progressView('Installing build tools', buildEnvironment.steps, buildEnvironment.startedAt)
+            : el('p', { class: 'hint', role: 'status' }, buildEnvironment?.message || 'Checking build environment…'),
+          ['tools_missing', 'image_missing'].includes(buildEnvironment?.state) && el('button', {
+            type: 'button', disabled: busy || checkingEnvironment,
+            onClick: () => this.prepareBuildEnvironment(buildBackend) },
+          buildBackend === 'native' ? 'Install build tools' : 'Prepare build environment'),
+          buildEnvironment && !['ready', 'installing'].includes(buildEnvironment.state) && el('button', { type: 'button',
+            disabled: busy || checkingEnvironment,
+            onClick: () => this.checkBuildEnvironment() }, 'Check again')),
         el('p', { class: 'hint' }, file ? `Saved keymap: ${file}` : 'Using the firmware’s default keymap.'),
         Boolean(this.state.model?.requiredFeatures?.length) && el('p', { class: 'hint' },
           `Keymap features require ${this.state.model.requiredFeatures.map(option => `${option}=y`).join(', ')}. Check your board’s .conf and hardware support. The build checks the effective configuration for each target.`),
-        Boolean(this.state.model?.requiredFeatures?.length) && el('form', { class: 'actions', onSubmit: event => {
+        Boolean(this.state.model?.requiredFeatures?.length) && el('form', { class: 'actions feature-config', onSubmit: async event => {
           event.preventDefault();
           const config = new FormData(event.currentTarget).get('config');
-          if (window.confirm(`Enable these features in ${config}? Check that the target hardware supports them.`)) {
+          if (await confirmAction(`Enable these features in ${config}? Check that the target hardware supports them.`)) {
             this.run(() => this.enableFeatures(config));
           }
         } }, el('label', null, 'Project configuration', el('select', { required: true, name: 'config', disabled: busy },
@@ -1119,42 +1248,41 @@ class App extends Component {
         el('datalist', { id: 'reset-boards' }, ...boards.map((name) => el('option', { key: name, value: name }))),
         el('button', { disabled: busy || !board.trim() }, 'Add reset firmware')),
         el('p', { class: 'hint' }, 'Flashing settings reset erases saved settings and Bluetooth pairings. Flash regular firmware afterward.'),
-        project.buildFile && el('a', { class: 'download build-config-link',
-          href: `${endpoint}/${project.id}/build-config`, download: project.buildFile }, `Download ${project.buildFile}`),
+        project.buildFile && this.exportLink(`${endpoint}/${project.id}/build-config`, project.buildFile),
         project.hasManifest && !workspaceMounted && el('label', { class: 'refresh' },
           el('input', { type: 'checkbox', checked: refresh, onChange: (event) => this.setState({ refresh: event.target.checked }) }),
           'Refresh west dependencies'),
         this.changed() && el('p', { class: 'hint' }, 'Save source changes before building.'),
         el('button', { class: 'primary build-button',
-          disabled: busy || active || this.changed() || targets.length + manual.length === 0,
+          disabled: busy || active || this.changed() || targets.length + manual.length === 0 ||
+            (platform.desktop && buildEnvironment?.state !== 'ready'),
           onClick: () => this.run(() => this.build()) }, active ? 'Building…' : 'Build firmware')),
-      el('section', { class: 'panel results' },
+      el('section', { class: 'panel results', ref: (node) => { this.resultsView = node; } },
         el('h2', null, 'Firmware'),
         !jobs.length && el('p', { class: 'hint' }, 'Completed builds appear here with a download for each target.'),
         jobs.length > 0 && el('label', null, 'Build', el('select', { value: jobId, 'aria-label': 'Build history',
           onChange: (event) => this.setState({ jobId: event.target.value, log: '', logsOpen: false }) },
           ...jobs.map((item) => el('option', { value: item.id }, `${item.id.slice(0, 8)} · ${item.state}`)))),
         job && el('div', { class: 'job', 'aria-live': 'polite' },
-          busyBuild(job) && el('p', { class: 'hint build-progress' }, job.state === 'queued'
-            ? 'Waiting to start. This page updates automatically when the build begins.'
-            : 'Build running. This page updates automatically. The first build may need to download dependencies before compilation starts.'),
+          busyBuild(job) && progressView(job.state === 'queued' ? 'Waiting to start' : 'Building firmware', job.steps, job.startedAt),
+          busyBuild(job) && el('p', { class: 'hint' }, 'The first build downloads ZMK and its modules, which can take several minutes.'),
           job.state === 'succeeded' && !job.targets.some(target => target.warnings?.length) &&
             job.targets.some(target => target.side && target.files.length) &&
             el('p', { class: 'hint' }, 'Download the firmware for each half, then flash each file to its matching half.'),
           job.targets.some(target => target.files?.some(name => name.endsWith('.uf2'))) &&
             el('p', { class: 'hint' }, 'Enter bootloader mode using your controller’s instructions. If it appears as a USB drive, copy the matching UF2 to it and wait for the drive to disconnect.'),
           job.message && el('p', { class: 'error' }, job.message),
-          ...job.targets.map((target) => el('div', { class: 'result', key: target.id },
+          ...job.targets.filter(target => !busyBuild(job) || !busyBuild(target)).map((target) => el('div', { class: 'result', key: target.id },
             el('strong', null, [targetSide[target.side], target.shield || target.board].filter(Boolean).join(' · ')),
             el('span', { class: `state ${target.state}` }, target.state),
             target.message && el('small', null, target.message),
             target.warnings?.map(warning => el('small', { key: warning, class: 'hint' }, warning)),
             target.outputWarning && el('small', null, target.outputWarning),
-            ...target.files.map((name) => el('a', { class: 'download', download: name,
-              href: `/api/builds/${job.id}/download/${encodeURIComponent(name)}` }, `Download ${name}`)))),
+            ...target.files.map((name) => this.exportLink(`/api/builds/${job.id}/download/${encodeURIComponent(name)}`, name)))),
           el('button', { onClick: () => this.setState({ logsOpen: !logsOpen }, () => this.poll(true)) },
             logsOpen ? 'Hide log' : 'Show build log'),
-          logsOpen && el('pre', { class: 'log', 'aria-label': 'Build log' }, log || (busyBuild(job)
+          logsOpen && el('pre', { class: 'log', 'aria-label': 'Build log', 'aria-live': 'off', ref: (node) => { this.logView = node; },
+            onScroll: ({ currentTarget: view }) => { this.followLog = view.scrollHeight - view.scrollTop - view.clientHeight < 24; } }, log || (busyBuild(job)
             ? 'Build output will appear here as soon as it is available.' : 'No build output was recorded.')))));
   }
 
@@ -1171,14 +1299,15 @@ class App extends Component {
           el('button', { 'aria-pressed': catalogOpen, disabled: busy,
             onClick: () => this.setState({ catalogOpen: !catalogOpen }) }, 'Layouts'),
           projects.length > 0 && el('select', { 'aria-label': 'Project', value: project?.id || '', disabled: busy,
-            onChange: (event) => {
+            onChange: async (event) => {
               const select = event.currentTarget;
-              if (this.canLeave()) this.run(() => this.openProject(select.value));
+              const next = select.value;
+              if (await this.canLeave()) this.run(() => this.openProject(next));
               else select.value = project.id;
             } }, !project && el('option', { value: '', disabled: true }, 'Select project'),
           ...projects.map((item) => el('option', { key: item.id, value: item.id }, projectLabel(item, projects)))),
-          project && el('button', { disabled: busy, onClick: () => {
-            if (this.canLeave()) this.setState({ importOpen: !importOpen, catalogOpen: false,
+          project && el('button', { disabled: busy, onClick: async () => {
+            if (await this.canLeave()) this.setState({ importOpen: !importOpen, catalogOpen: false,
               draft: this.state.model?.source || '', sourceCheck: null });
           } }, importOpen ? 'Close import' : 'Import project'))),
       el('main', null,
@@ -1191,16 +1320,17 @@ class App extends Component {
               el('p', { class: 'hint' }, [projectOrigin(project), ...project.keyboards].filter(Boolean).join(' · '))),
             el('div', { class: 'actions' },
               project.keymaps.length > 0 && el('select', { value: file, 'aria-label': 'Keymap file', disabled: busy,
-                onChange: (event) => {
+                onChange: async (event) => {
                   const select = event.currentTarget;
-                  if (this.canLeave()) this.run(() => this.openFile(select.value));
+                  const next = select.value;
+                  if (await this.canLeave()) this.run(() => this.openFile(next));
                   else select.value = file;
                 } }, ...project.keymaps.map((name) => el('option', { value: name }, name))),
-              file && el('button', { disabled: busy, onClick: () => {
-                if (this.canLeave()) this.run(() => this.openFile(file));
+              file && el('button', { disabled: busy, onClick: async () => {
+                if (await this.canLeave()) this.run(() => this.openFile(file));
               } }, 'Reload keymap'),
-              el('button', { disabled: busy, onClick: () => {
-                if (this.canLeave()) this.setState({ newFile: !newFile,
+              el('button', { disabled: busy, onClick: async () => {
+                if (await this.canLeave()) this.setState({ newFile: !newFile,
                   createName: `${project.keyboards[0] || 'keyboard'}.keymap` });
               } }, newFile ? 'Close' : 'New keymap'))),
           newFile && el('form', { class: 'panel new-file', onSubmit: (event) => {
@@ -1215,6 +1345,7 @@ class App extends Component {
             ...[['keys', 'Keymap'], ['behaviors', 'Custom behaviors'], ['properties', 'Properties'], ['source', 'Source'], ['build', 'Build']].map(([id, name]) =>
               el('button', { 'aria-pressed': tab === id, disabled: busy, onClick: () => this.setState({ tab: id }) }, name)),
             model && (tab === 'keys' || tab === 'source') && el('button', { disabled: busy || undo?.revision !== model.revision,
+              'aria-keyshortcuts': platform.desktop && tab === 'keys' ? 'Meta+Z Control+Z' : undefined,
               onClick: () => this.run(() => this.undoSource()) }, 'Undo'),
             el('span', { role: 'status' }, [this.changed() && 'Unsaved source changes', notice].filter(Boolean).join(' · '))),
           tab === 'keys' ? this.keyEditor() : tab === 'behaviors' ? this.customBehaviorWorkspace()
