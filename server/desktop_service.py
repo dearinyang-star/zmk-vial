@@ -42,6 +42,8 @@ def dispatch(message):
     path = unquote(url.path)
     if url.scheme or url.netloc or method not in ('GET', 'POST', 'PUT', 'DELETE') or not path.startswith('/api/'):
         raise RequestError('Unknown desktop API request.', 404)
+    if path == '/api/desktop/activity' and method == 'GET':
+        return {'status': 200, 'body': {'activity': app.BUILDS.activity()}}
     if path == '/api/desktop/build-environment':
         backend = select_backend(parse_qs(url.query).get('backend', ['docker'])[0])
         if method == 'GET':

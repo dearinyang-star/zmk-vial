@@ -180,6 +180,11 @@ class App extends Component {
   }
 
   componentDidUpdate(_, previous) {
+    const unsaved = Boolean(this.changed() || this.hasBindingDraft());
+    if (platform.desktop && unsaved !== this.reportedUnsaved) {
+      this.reportedUnsaved = unsaved;
+      platform.run('desktop_unsaved', { unsaved }).catch((error) => this.setState({ error: error.message }));
+    }
     if (platform.desktop && this.state.tab === 'build' && previous.tab !== 'build' && this.state.project?.hasManifest) {
       this.checkBuildEnvironment();
     }
@@ -235,14 +240,14 @@ class App extends Component {
   async openStandalone(name, source, origin, link) {
     const project = await request(endpoint, 'POST', { kind: 'standalone', name, source, origin });
     await this.openProject(project.id);
-    if (link) this.linkedFiles.set(`${project.id}/${name}`, link);
+    if (link !== undefined) this.linkedFiles.set(`${project.id}/${name}`, link);
     this.setState(state => ({ projects: [...state.projects, project], importText: '' }));
   }
 
   async openLocalFile() {
     if (platform.desktop) {
       const file = await platform.run('desktop_open_keymap');
-      if (file) await this.openStandalone(file.name, file.source, 'file');
+      if (file) await this.openStandalone(file.name, file.source, 'file', file.link);
       return;
     }
     try {
@@ -258,17 +263,18 @@ class App extends Component {
 
   async writeLocalFile() {
     const { project, file, draft } = this.state;
+    const id = `${project.id}/${file}`;
     if (platform.desktop) {
       const result = await request(`${endpoint}/${project.id}/keymap/validate?file=${encodeURIComponent(file)}`, 'POST', { source: draft });
       this.setState({ sourceCheck: result });
       if (result.diagnostics.length || (result.warnings.length &&
         !await confirmAction(`${result.warnings.join('\n')}\n\nSave this keymap anyway?`))) return;
       const name = stripFile(file) + '.keymap';
-      const saved = await platform.run('desktop_save_keymap', { name, source: draft });
-      this.setState({ notice: saved ? `Local keymap saved as ${typeof saved === 'string' ? saved : name}.` : 'Save canceled.' });
+      const saved = await platform.run('desktop_save_keymap', { name, source: draft, linkId: this.linkedFiles.get(id) });
+      if (saved) this.linkedFiles.set(id, saved.link);
+      this.setState({ notice: saved ? `Local keymap saved as ${saved.name}.` : 'Save canceled.' });
       return;
     }
-    const id = `${project.id}/${file}`;
     try {
       const linked = this.linkedFiles.get(id);
       const handle = linked?.handle || await window.showSaveFilePicker({ suggestedName: file.split('/').pop(),
@@ -696,7 +702,7 @@ class App extends Component {
     if (platform.desktop) return this.run(async () => {
       const name = stripFile(file) + '.keymap';
       const saved = await platform.run('desktop_save_keymap', { name, source: model.source });
-      this.setState({ notice: saved ? `Keymap exported as ${typeof saved === 'string' ? saved : name}.` : 'Export canceled.' });
+      this.setState({ notice: saved ? `Keymap exported as ${saved.name}.` : 'Export canceled.' });
     });
     const url = URL.createObjectURL(new Blob([model.source], { type: 'text/plain' }));
     const link = document.createElement('a');

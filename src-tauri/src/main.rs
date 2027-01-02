@@ -3,16 +3,22 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     process::Command,
-    sync::Mutex,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex, TryLockError,
+    },
 };
 use tauri::{AppHandle, Manager};
 use tauri_plugin_clipboard_manager::ClipboardExt;
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{
+    DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult,
+};
 use zmk_keymap_builder::{
     bridge::Service,
-    files::{read_keymap, write_file, MAX_KEYMAP},
+    files::{read_keymap, write_file, LinkedFile, MAX_KEYMAP},
 };
 
 struct Desktop {
@@ -20,6 +26,26 @@ struct Desktop {
     data: PathBuf,
     cache: PathBuf,
     service: Mutex<Option<Service>>,
+    links: Mutex<HashMap<usize, LinkedFile>>,
+    unsaved: AtomicBool,
+    quitting: AtomicBool,
+}
+
+/// Keeps the path on this side; the page only receives a number for it.
+fn link(app: &AppHandle, path: PathBuf, content: &[u8]) -> Result<usize, String> {
+    let desktop = app.state::<Desktop>();
+    let mut links = desktop.links.lock().map_err(|e| e.to_string())?;
+    let id = links.len();
+    links.insert(id, LinkedFile::new(path, content));
+    Ok(id)
+}
+
+fn file_name(path: &Path) -> Result<String, String> {
+    Ok(path
+        .file_name()
+        .ok_or("The save destination has no filename.")?
+        .to_string_lossy()
+        .into_owned())
 }
 
 fn call(app: &AppHandle, message: Value) -> Result<Value, String> {
@@ -103,7 +129,9 @@ async fn desktop_open_keymap(app: AppHandle) -> Result<Option<Value>, String> {
             .file_name()
             .and_then(|name| name.to_str())
             .ok_or("Choose a UTF-8 filename.")?;
-        Ok(Some(json!({"name":name,"source":read_keymap(&path)?})))
+        let source = read_keymap(&path)?;
+        let id = link(&app, path.clone(), source.as_bytes())?;
+        Ok(Some(json!({"name":name,"source":source,"link":id})))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -126,7 +154,7 @@ async fn desktop_open_project(app: AppHandle) -> Result<Option<Value>, String> {
     .map_err(|e| e.to_string())?
 }
 
-fn save(app: &AppHandle, name: &str, content: &[u8]) -> Result<Option<String>, String> {
+fn save(app: &AppHandle, name: &str, content: &[u8]) -> Result<Option<PathBuf>, String> {
     if name.is_empty()
         || name.contains(['/', '\\', '\0'])
         || Path::new(name).file_name().and_then(|v| v.to_str()) != Some(name)
@@ -138,12 +166,7 @@ fn save(app: &AppHandle, name: &str, content: &[u8]) -> Result<Option<String>, S
     };
     let path = selected.into_path().map_err(|e| e.to_string())?;
     write_file(&path, content)?;
-    Ok(Some(
-        path.file_name()
-            .ok_or("The save destination has no filename.")?
-            .to_string_lossy()
-            .into_owned(),
-    ))
+    Ok(Some(path))
 }
 
 #[tauri::command]
@@ -151,13 +174,28 @@ async fn desktop_save_keymap(
     app: AppHandle,
     name: String,
     source: String,
-) -> Result<Option<String>, String> {
+    link_id: Option<usize>,
+) -> Result<Option<Value>, String> {
     if source.len() > MAX_KEYMAP {
         return Err("Choose a keymap under 1 MiB.".into());
     }
-    tauri::async_runtime::spawn_blocking(move || save(&app, &name, source.as_bytes()))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(id) = link_id {
+            let desktop = app.state::<Desktop>();
+            let mut links = desktop.links.lock().map_err(|e| e.to_string())?;
+            let linked = links.get_mut(&id).ok_or("Open the local keymap again.")?;
+            linked.save(source.as_bytes())?;
+            return Ok(Some(json!({"name":file_name(linked.path())?,"link":id})));
+        }
+        let Some(path) = save(&app, &name, source.as_bytes())? else {
+            return Ok(None);
+        };
+        let saved = file_name(&path)?;
+        let id = link(&app, path, source.as_bytes())?;
+        Ok(Some(json!({"name":saved,"link":id})))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -169,7 +207,9 @@ async fn desktop_export(app: AppHandle, path: String) -> Result<Option<String>, 
             .ok_or("This request did not return a file.")?;
         let data = result["data"].as_str().ok_or("The file has no content.")?;
         let content = STANDARD.decode(data).map_err(|e| e.to_string())?;
-        save(&app, name, &content)
+        save(&app, name, &content)?
+            .map(|path| file_name(&path))
+            .transpose()
     })
     .await
     .map_err(|e| e.to_string())?
@@ -180,8 +220,113 @@ fn desktop_copy(app: AppHandle, text: String) -> Result<(), String> {
     app.clipboard().write_text(text).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn desktop_unsaved(app: AppHandle, unsaved: bool) {
+    app.state::<Desktop>()
+        .unsaved
+        .store(unsaved, Ordering::SeqCst);
+}
+
+fn quit_warning(app: &AppHandle) -> Option<String> {
+    let desktop = app.state::<Desktop>();
+    // A held lock means a request such as an import or image setup is still running.
+    let state = match desktop.service.try_lock() {
+        Err(TryLockError::WouldBlock) => Some("busy"),
+        Err(TryLockError::Poisoned(_)) => None,
+        Ok(service) => service.is_some().then_some("running"),
+    };
+    let activity = match state {
+        Some("running") => call(
+            app,
+            json!({"method":"GET","path":"/api/desktop/activity","body":null}),
+        )
+        .and_then(body)
+        .ok()
+        .and_then(|value| value["activity"].as_str().map(str::to_owned)),
+        other => other.map(str::to_owned),
+    };
+    let mut warnings = Vec::new();
+    if desktop.unsaved.load(Ordering::SeqCst) {
+        warnings.push("You have unsaved changes. They will be lost.");
+    }
+    match activity.as_deref() {
+        Some("building") => warnings.push("A firmware build is running. It will be stopped."),
+        Some("installing") => {
+            warnings.push("The build tools are being installed. Installation will be stopped.")
+        }
+        Some("busy") => warnings.push("An operation is still running. It may not finish."),
+        _ => {}
+    }
+    (!warnings.is_empty()).then(|| warnings.join("\n\n"))
+}
+
+fn request_quit(app: &AppHandle) {
+    if app.state::<Desktop>().quitting.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let quit = quit_warning(&app).is_none_or(|warning| {
+            const QUIT: &str = "Quit Anyway";
+            let mut dialog = app.dialog().message(warning);
+            if let Some(window) = app.get_webview_window("main") {
+                dialog = dialog.parent(&window);
+            }
+            dialog
+                .title("Quit ZMK Keymap Builder?")
+                .kind(MessageDialogKind::Warning)
+                .buttons(MessageDialogButtons::OkCancelCustom(
+                    "Cancel".into(),
+                    QUIT.into(),
+                ))
+                .blocking_show_with_result()
+                == MessageDialogResult::Custom(QUIT.into())
+        });
+        if quit {
+            app.exit(0);
+        } else {
+            app.state::<Desktop>()
+                .quitting
+                .store(false, Ordering::SeqCst);
+        }
+    });
+}
+
+/// The predefined Quit item ends the process without an event that can be canceled.
+#[cfg(target_os = "macos")]
+fn menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem};
+    let menu = Menu::default(app)?;
+    if let Some(submenu) = menu.items()?.first().and_then(|item| item.as_submenu()) {
+        if let Some(last) = submenu.items()?.len().checked_sub(1) {
+            submenu.remove_at(last)?;
+        }
+        submenu.append(&MenuItem::with_id(
+            app,
+            "quit",
+            "Quit ZMK Keymap Builder",
+            true,
+            Some("CmdOrCtrl+Q"),
+        )?)?;
+    }
+    Ok(menu)
+}
+
 fn main() {
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(menu).on_menu_event(|app, event| {
+        if event.id() == "quit" {
+            request_quit(app);
+        }
+    });
+    let app = builder
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                request_quit(window.app_handle());
+            }
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
@@ -198,6 +343,9 @@ fn main() {
                 data,
                 cache,
                 service: Mutex::new(None),
+                links: Mutex::new(HashMap::new()),
+                unsaved: AtomicBool::new(false),
+                quitting: AtomicBool::new(false),
             });
             Ok(())
         })
@@ -207,16 +355,18 @@ fn main() {
             desktop_open_project,
             desktop_save_keymap,
             desktop_export,
-            desktop_copy
+            desktop_copy,
+            desktop_unsaved
         ])
         .build(tauri::generate_context!())
         .expect("could not start ZMK Keymap Builder");
     app.run(|handle, event| {
         if matches!(event, tauri::RunEvent::Exit) {
             let desktop = handle.state::<Desktop>();
+            // The service also stops when this process closes its input.
             let service = desktop
                 .service
-                .lock()
+                .try_lock()
                 .ok()
                 .and_then(|mut entry| entry.take());
             drop(service);

@@ -13,7 +13,7 @@ import time
 
 from builds import Builds, command
 from desktop_builds import DesktopBuilds
-from projects import RequestError
+from projects import RequestError, read_json
 
 
 MAMBA_URL = ('https://github.com/mamba-org/micromamba-releases/releases/download/'
@@ -177,6 +177,12 @@ class MacBuilds(DesktopBuilds):
             return {'state': 'ready', 'message': 'The macOS build tools are ready.'}
         return {'state': 'tools_missing', 'message': self.install_error or
                 'Install the macOS build tools once to build ARM firmware.'}
+
+    def activity(self):
+        if self.installation and not self.installation.done():
+            return 'installing'
+        active = any(read_json(file)['state'] in ('queued', 'running') for file in self.jobs.glob('*/job.json'))
+        return 'building' if active else 'idle'
 
     def prepare_native(self):
         if self.environment('native')['state'] == 'tools_missing':

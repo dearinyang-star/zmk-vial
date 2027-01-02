@@ -16,7 +16,7 @@ npx --yes @tauri-apps/cli@2.13.1 build --debug --bundles app
 open "src-tauri/target/debug/bundle/macos/ZMK Keymap Builder.app"
 ```
 
-**Local folder**에서 ZMK 프로젝트를 가져오거나 **Open local keymap**으로 단독 파일을 엽니다. 앱은 프로젝트 사본을 `~/Library/Application Support/app.zmk-keymap-builder.desktop`에 보관합니다. Source와 Build의 저장 버튼은 macOS 파일 대화상자를 사용합니다.
+**Local folder**에서 ZMK 프로젝트를 가져오거나 **Open local keymap**으로 단독 파일을 엽니다. 앱은 프로젝트 사본을 `~/Library/Application Support/app.zmk-keymap-builder.desktop`에 보관합니다. Source와 Build의 저장 버튼은 macOS 파일 대화상자를 사용합니다. **Open local keymap**으로 열었거나 한 번 저장한 파일은 **Source → Save to local file**이 같은 파일에 바로 저장하며, 그사이 다른 프로그램이 파일을 바꿨으면 저장을 멈추고 알립니다. 저장하지 않은 변경이나 진행 중인 빌드·도구 설치가 있으면 창을 닫거나 ⌘Q를 누를 때 확인을 받습니다.
 
 펌웨어를 빌드하려면 `west.yml`이 있는 ZMK 프로젝트에서 **Build**를 엽니다. **macOS (native)**에서 **Install build tools**를 한 번 누르면 앱이 Python, `west`, Git, CMake, Ninja, Zephyr SDK의 ARM 컴파일러를 사용자 캐시에 설치합니다. GitHub 프로젝트를 가져오기 전에도 같은 버튼으로 도구를 설치할 수 있습니다. 첫 설치와 ZMK 의존성 다운로드에는 인터넷이 필요합니다. 도구가 준비되면 대상을 선택하고 **Build firmware**를 누른 뒤 대상별 결과 파일을 저장합니다. 네이티브 빌드는 Zephyr 3.5와 4.1의 ARM 대상을 지원하며, 프로젝트의 빌드 스크립트는 현재 Mac 사용자 권한으로 실행됩니다. 신뢰하는 프로젝트를 사용하세요.
 
@@ -104,6 +104,7 @@ docker logs vial-web
 - **Keymap → Layer settings**에서 레이어 표시 이름 변경, 복제, 이동, 삭제와 바인딩 일괄 변환을 합니다. 이동하면 해석 가능한 레이어 참조를 함께 갱신합니다. 콤보나 조건부 레이어가 사용하는 레이어를 삭제하려면 해당 규칙을 먼저 수정합니다. 같은 화면의 **Rotary encoders**에서는 레이어에 저장할 인코더 바인딩을 장치 정의 순서대로 지정합니다.
 - **Custom behaviors → Conditional layers**에서 입력 레이어가 모두 활성화되면 켜지는 레이어를 지정합니다. **Definitions**에서 기존 커스텀 동작을 수정·복제·삭제하거나 Tap Dance, Mod-Morph, 인코더 동작, 매개변수 매크로 같은 동작을 만듭니다. 매크로의 **Macro shortcuts**에서 US 키보드 입력 문자열을 동작으로 변환하고 단계별 시간 및 매개변수 전달 제어를 추가합니다.
 - **Keymap → Quick assign**을 켜면 키를 선택한 뒤 타이핑하거나 팔레트에서 골라 다음 키까지 연속으로 지정할 수 있습니다. **Compose a ZMK binding**에서는 보조키, Bluetooth, 조명, 마우스 명령을 고를 수 있습니다. 프로젝트에 있는 `keys_<locale>.h`를 키맵에 포함하면 해당 키코드가 팔레트에 나타납니다.
+- **Keymap**에서 ⌘Z 또는 Ctrl+Z로 마지막 키맵 저장을 되돌립니다. 입력창 안에서는 글자 편집만 취소합니다.
 - **Keymap**에서 같은 레이어의 키를 ⌘ 또는 Ctrl을 누른 채 클릭해 선택에 추가하거나 해제합니다. **Apply binding to selection**으로 선택한 키에 한 번에 지정합니다. Hold-Tap이나 Auto Shift를 지정할 때 **Keep each key’s tap keycode**를 켜면 각 키의 기존 탭 키코드를 유지합니다. Hold-Tap 계열 키만 골랐다면 **Selected key properties**에서 입력한 타이밍 옵션만 일괄 적용하거나 선택한 키의 개별 옵션을 기본값으로 돌릴 수 있습니다.
 - **Import layout JSON**에 QMK `info.json` 또는 키 배열 JSON을 불러옵니다. **Source → Format bindings**는 물리 레이아웃이나 행당 키 개수에 따라 정렬합니다. **Manage binding includes**에서 알려진 명령 헤더를 정리하며, 직접 작성한 헤더 행은 보존합니다. 소스 검사 결과에는 문법 진단과 기본 구조 경고가 표시됩니다.
 - 여러 키로 펼쳐지는 매크로나 분기마다 키 개수가 같은 조건문은 해당 위치에 **Source**를 표시합니다. 이 키를 누르면 관련 소스로 이동하며, 같은 레이어의 나머지 키는 화면에서 편집할 수 있습니다. 키 위치가 달라지는 레이어는 **Source**에서 편집합니다. `#if`로 레이어가 추가되거나 빠질 수 있으면 화면은 소스 순서로 표시되며, 레이어 이동과 숫자 기반 규칙은 **Source**에서 조정합니다.

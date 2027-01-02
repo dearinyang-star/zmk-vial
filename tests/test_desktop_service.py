@@ -76,6 +76,10 @@ class DesktopServiceTests(unittest.TestCase):
         self.assertEqual(result['status'], 201)
         self.assertEqual(result['body']['keymaps'], ['새 키맵.keymap'])
 
+    def test_reports_idle_activity_before_quitting(self):
+        result, = self.request({'id': 1, 'method': 'GET', 'path': '/api/desktop/activity'})
+        self.assertEqual((result['status'], result['body']), (200, {'activity': 'idle'}))
+
     def test_native_connection_rejects_web_and_absolute_urls(self):
         results = self.request(
             {'id': 1, 'method': 'GET', 'path': '/screens/Main.html'},

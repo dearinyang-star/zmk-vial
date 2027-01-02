@@ -1,11 +1,12 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
 import unittest
 from unittest.mock import ANY, patch
 
 from builds import build_steps
 from native_builds import COMPILER_SIZES, INSTALL_STEPS, MacBuilds, NativeToolchain, SDK_ASSETS, sdk_version
-from projects import RequestError, read_json
+from projects import RequestError, read_json, write_json
 
 
 class NativeBuildTests(unittest.TestCase):
@@ -18,6 +19,21 @@ class NativeBuildTests(unittest.TestCase):
             (zephyr / 'VERSION').write_text('VERSION_MAJOR = 4\nVERSION_MINOR = 2\n')
             with self.assertRaisesRegex(RequestError, 'Use the Docker'):
                 sdk_version(zephyr)
+
+    def test_activity_reports_work_that_quitting_would_stop(self):
+        with TemporaryDirectory() as directory:
+            data = Path(directory)
+            builds = MacBuilds(data, data / 'cache')
+            self.assertEqual(builds.activity(), 'idle')
+            for state, expected in (('queued', 'building'), ('running', 'building'), ('failed', 'idle')):
+                (builds.jobs / 'sample').mkdir(exist_ok=True)
+                write_json(builds.jobs / 'sample' / 'job.json', {'state': state, 'targets': []})
+                self.assertEqual(builds.activity(), expected)
+            release = Event()
+            builds.installation = builds.executor.submit(release.wait, 10)
+            self.assertEqual(builds.activity(), 'installing')
+            release.set()
+            builds.stop()
 
     @patch('native_builds.platform.system', return_value='Darwin')
     @patch('native_builds.platform.machine', return_value='arm64')
